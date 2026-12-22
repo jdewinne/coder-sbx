@@ -1,7 +1,16 @@
 schemaVersion: "1"
 
-# No `name` on purpose: sbx derives one from the agent + directory, so each
-# worktree/clone gets its own sandbox instead of colliding on a fixed name.
+# Sandbox names must be unique, and this sbx requires `name` to be set here.
+# So it comes from an arg: give each worktree/clone its own sandbox with
+#   sbx env run --env-arg sandbox=coder-sbx-<worktree>
+# Without the flag, the default below is used (one shared sandbox).
+args:
+  sandbox:
+    default: coder-sbx
+    description: Sandbox name; override per worktree to avoid collisions
+
+name: "${{ env.args.sandbox }}"
+
 agent: claude
 
 # "." resolves relative to this file, so it works wherever the repo is cloned.
