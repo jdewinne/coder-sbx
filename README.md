@@ -61,8 +61,10 @@ Terraform registry); allow them with `sbx policy allow network`.
 
 The `docker-sbx` template starts a privileged pod that runs the `sbx` daemon.
 The daemon creates one microVM per workspace and the Coder agent runs inside it,
-so the terminal and code-server are in the sandbox, not in the pod. It is a test
-template: no workspace has been started with it yet.
+so the terminal and code-server are in the sandbox, not in the pod. That sandbox
+has its own network policy (`balanced`, plus Coder and `code-server.dev`, set in
+`kits/coder-sbx-template/image/entrypoint.sh`). It is a test
+template.
 
 1. On the host, enable nested virtualization (Apple Silicon M3 or later), then
    create the sandbox. Expect microVMs to be slow when nested.
