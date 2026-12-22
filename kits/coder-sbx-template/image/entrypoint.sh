@@ -11,6 +11,15 @@ if [ ! -c /dev/kvm ]; then
   exit 1
 fi
 
+# sbx refuses to start a sandbox with a workspace as root, so prepare the
+# volumes as root and continue as an unprivileged user that can open /dev/kvm.
+if [ "$(id -u)" = 0 ]; then
+  mkdir -p /data/home
+  chown 1000:1000 /data /data/home /workspace
+  exec setpriv --reuid=1000 --regid=1000 --groups="$(stat -c %g /dev/kvm)" \
+    env HOME=/data/home "$0"
+fi
+
 printf '%s' "${DOCKER_PAT:?DOCKER_PAT is required}" \
   | sbx login --username "${DOCKER_USERNAME:?DOCKER_USERNAME is required}" --password-stdin
 unset DOCKER_PAT
@@ -27,9 +36,6 @@ case "$host" in
   *) case "$CODER_URL" in https://*) host="$host:443" ;; *) host="$host:80" ;; esac ;;
 esac
 sbx policy allow network "$host"
-
-# The microVM's user writes to the workspace mount.
-chown 1000:1000 /workspace
 
 sbx ls -q | grep -qx "$name" || sbx create --name "$name" \
   --cpus "$SBX_CPUS" --memory "${SBX_MEMORY_GB}g" shell /workspace

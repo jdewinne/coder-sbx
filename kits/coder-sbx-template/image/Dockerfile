@@ -1,20 +1,21 @@
-# Workspace pod image: the sbx CLI and daemon. Based on the agent-sandbox
-# docker-sbx example (kubernetes-sigs/agent-sandbox, examples/docker-sbx).
-FROM ubuntu:24.04
+# syntax=docker/dockerfile:1
+
+# Workspace pod image: the sbx CLI and daemon on a Docker Hardened Images base,
+# with docker-sbx from the DHI apt repository. Pulling the base needs
+# `docker login dhi.io` on the host. The dev variant is required: the entrypoint
+# is a shell script and packages are installed with apt.
+FROM dhi.io/debian-base:trixie-dev
 
 # 0.53 or later is needed behind Zscaler TLS inspection.
-ARG DOCKER_SBX_VERSION=0.57.0-1~ubuntu.24.04~noble
+ARG DOCKER_SBX_VERSION=0.57.0-0
 
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates curl \
-  && install -m 0755 -d /etc/apt/keyrings \
-  && curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc \
-  && . /etc/os-release \
-  && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu ${VERSION_CODENAME} stable" \
-     > /etc/apt/sources.list.d/docker.list \
-  && apt-get update \
   && apt-get install -y --no-install-recommends "docker-sbx=${DOCKER_SBX_VERSION}" \
   && rm -rf /var/lib/apt/lists/*
+
+# sbx refuses to start a sandbox with a workspace as root; see entrypoint.sh.
+RUN echo 'sbx:x:1000:1000::/data/home:/bin/sh' >> /etc/passwd \
+  && echo 'sbx:x:1000:' >> /etc/group
 
 COPY --chmod=0755 entrypoint.sh /usr/local/bin/entrypoint.sh
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

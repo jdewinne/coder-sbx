@@ -77,6 +77,9 @@ template: no workspace has been started with it yet.
 
 All workspaces share that one Docker identity.
 
+The pod image is built on `dhi.io/debian-base`, so the host needs
+`docker login dhi.io`, as for the helm kit.
+
 ### On another cluster
 
 Nodes need `/dev/kvm` and the namespace must allow privileged pods. Build

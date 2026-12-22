@@ -24,11 +24,8 @@ capabilities:
     config:
       runtime:
         allow:
-          # Workspace image build
-          - download.docker.com
-          - archive.ubuntu.com
-          - security.ubuntu.com
-          - ports.ubuntu.com
+          # Workspace image build: base image and docker-sbx from DHI
+          - dhi.io
           - registry-1.docker.io
           - auth.docker.io
           - production.cloudfront.docker.com
