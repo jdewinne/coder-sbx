@@ -8,7 +8,7 @@ licenses: [AGPL-3.0]
 
 # Needs the k0s kit (the cluster) and the helm kit (the CLI) in the same sandbox.
 # `requires` makes composition fail without them and orders their hooks first.
-requires: ["k0s", "helm"]
+requires: ["k0s-cluster", "helm"]
 
 args:
   version:

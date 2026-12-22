@@ -12,9 +12,10 @@ args:
     description: k0s release tag, exactly as published on GitHub
     env: K0S_VERSION
 
-# Required by the coder kit. Unversioned: `provides` may only expand build-time
-# args (buildArg), and `version` above is an install-time arg (env).
-provides: ["k0s"]
+# Required by the coder kit. `provides` entries must carry a version, and may only
+# expand build-time args (buildArg), but `version` above is an install-time arg
+# (env). So this versions the cluster the kit offers, not the k0s release.
+provides: ["k0s-cluster@1"]
 
 capabilities:
   - type: com.docker.sandbox/network-policy@1
