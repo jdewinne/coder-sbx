@@ -73,7 +73,9 @@ resource "coder_agent" "main" {
 
   startup_script = <<-EOT
     set -e
-    curl -fsSL https://code-server.dev/install.sh | sh -s -- --method=standalone --prefix=/tmp/code-server
+    # Not "curl | sh", which succeeds when the download fails.
+    curl -fsSL -o /tmp/code-server-install.sh https://code-server.dev/install.sh
+    sh /tmp/code-server-install.sh --method=standalone --prefix=/tmp/code-server
     /tmp/code-server/bin/code-server --auth none --port 13337 >/tmp/code-server.log 2>&1 &
   EOT
 }

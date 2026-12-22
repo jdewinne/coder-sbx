@@ -36,6 +36,9 @@ case "$host" in
   *) case "$CODER_URL" in https://*) host="$host:443" ;; *) host="$host:80" ;; esac ;;
 esac
 sbx policy allow network "$host"
+# The template's startup script installs code-server, and "balanced" blocks its
+# installer. The release itself comes from GitHub, which "balanced" allows.
+sbx policy allow network code-server.dev
 
 sbx ls -q | grep -qx "$name" || sbx create --name "$name" \
   --cpus "$SBX_CPUS" --memory "${SBX_MEMORY_GB}g" shell /workspace

@@ -17,11 +17,25 @@ The coder kit installs in the background at sandbox start; follow it with
 `tail -f /var/log/coder-install.log`, or check `helm ls -n coder` inside the sandbox.
 
 Coder is a NodePort service on `30080`, which `sbxenv.yaml` publishes on host
-port `3000`. Open it and create the first (admin) user:
+port `3000`:
 
 ```bash
 open http://localhost:3000
 ```
+
+The `coder-sbx-template` kit creates the admin user, so there is no need to sign
+up. The email is `admin@example.com` (kit arg `adminEmail`) and the password is
+generated for each cluster. Read both from inside the sandbox:
+
+```bash
+KUBECONFIG=~/.kube/config k0s kubectl -n coder get secret coder-admin \
+  -o go-template='{{range $k, $v := .data}}{{$k}}: {{$v | base64decode}}{{"\n"}}{{end}}'
+```
+
+The admin is created after the workspace image is built, so wait for that
+(`tail -f /var/log/coder-sbx-template-install.log`). If you sign up first, the
+kit leaves your user alone and does not push the template. Without this kit, the
+first user to sign up becomes the admin.
 
 Sandbox creation fails if the host port is already taken. Give each additional
 sandbox its own with `--env-arg hostPort=<port>`. If you change the kit's
@@ -47,8 +61,10 @@ Terraform registry); allow them with `sbx policy allow network`.
 
 The `docker-sbx` template starts a privileged pod that runs the `sbx` daemon.
 The daemon creates one microVM per workspace and the Coder agent runs inside it,
-so the terminal and code-server are in the sandbox, not in the pod. It is a test
-template: no workspace has been started with it yet.
+so the terminal and code-server are in the sandbox, not in the pod. That sandbox
+has its own network policy (`balanced`, plus Coder and `code-server.dev`, set in
+`kits/coder-sbx-template/image/entrypoint.sh`). It is a test
+template.
 
 1. On the host, enable nested virtualization (Apple Silicon M3 or later), then
    create the sandbox. Expect microVMs to be slow when nested.
@@ -60,20 +76,20 @@ template: no workspace has been started with it yet.
 
 2. Inside the sandbox, check `ls -l /dev/kvm` and follow
    `tail -f /var/log/coder-sbx-template-install.log`.
-3. Create the Docker credentials the pods sign in with (use an access token):
+3. Create the Docker credentials the pods sign in with. The script asks for
+   your username and an access token, and stores them in the secret
+   `docker-sbx-credentials`:
 
    ```bash
-   KUBECONFIG=~/.kube/config k0s kubectl -n coder create secret generic docker-sbx-credentials \
-     --from-literal=DOCKER_USERNAME=<user> --from-literal=DOCKER_PAT=<token>
+   ./scripts/create-docker-credentials.sh
    ```
 
-4. Log in to Coder with the admin the kit created, and create a workspace from
-   `docker-sbx`:
+   Without it, a workspace pod stays in `CreateContainerConfigError`, although
+   Coder shows the build as `running`. Run the script again to change the token;
+   restart a running workspace to pick it up.
 
-   ```bash
-   KUBECONFIG=~/.kube/config k0s kubectl -n coder get secret coder-admin \
-     -o go-template='{{range $k, $v := .data}}{{$k}}: {{$v | base64decode}}{{"\n"}}{{end}}'
-   ```
+4. Log in to Coder with the admin the kit created (see
+   [Using Coder](#using-coder)), and create a workspace from `docker-sbx`.
 
 All workspaces share that one Docker identity.
 
