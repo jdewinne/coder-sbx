@@ -74,12 +74,17 @@ template: no workspace has been started with it yet.
 
 2. Inside the sandbox, check `ls -l /dev/kvm` and follow
    `tail -f /var/log/coder-sbx-template-install.log`.
-3. Create the Docker credentials the pods sign in with (use an access token):
+3. Create the Docker credentials the pods sign in with. The script asks for
+   your username and an access token, and stores them in the secret
+   `docker-sbx-credentials`:
 
    ```bash
-   KUBECONFIG=~/.kube/config k0s kubectl -n coder create secret generic docker-sbx-credentials \
-     --from-literal=DOCKER_USERNAME=<user> --from-literal=DOCKER_PAT=<token>
+   ./scripts/create-docker-credentials.sh
    ```
+
+   Without it, a workspace pod stays in `CreateContainerConfigError`, although
+   Coder shows the build as `running`. Run the script again to change the token;
+   restart a running workspace to pick it up.
 
 4. Log in to Coder with the admin the kit created (see
    [Using Coder](#using-coder)), and create a workspace from `docker-sbx`.
