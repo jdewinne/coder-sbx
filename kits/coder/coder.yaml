@@ -7,7 +7,8 @@ sourceUrl: https://github.com/coder/coder
 licenses: [AGPL-3.0]
 
 # Needs the k0s kit (the cluster) and the helm kit (the CLI) in the same sandbox.
-# List ./kits/k0s and ./kits/helm before this kit in sbxenv.yaml.
+# `requires` makes composition fail without them and orders their hooks first.
+requires: ["k0s", "helm"]
 
 args:
   version:
@@ -75,6 +76,9 @@ capabilities:
             # Wait for the API server (the k0s kit starts the controller in the background).
             for i in $(seq 1 120); do k get --raw /readyz >/dev/null 2>&1 && break; sleep 2; done
             k get --raw /readyz >/dev/null
+            # The API server is ready before the node registers, and `kubectl wait
+            # --all` fails at once when there is nothing to match.
+            for i in $(seq 1 150); do [ -n "$(k get nodes -o name)" ] && break; sleep 2; done
             k wait --for=condition=Ready node --all --timeout=300s
 
             # Kubeconfig for the agent user.
