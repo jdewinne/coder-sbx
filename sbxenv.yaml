@@ -18,13 +18,22 @@ workspace: .
 
 # Kits layered onto the sandbox. A reference starting with "./" is a local kit
 # directory (resolved from this file); anything else is a published Docker Hub kit.
-# Published kits are unpinned (latest); add a tag, e.g. sbx/claude:<version>,
-# to make teammates' sandboxes reproducible.
+# Published kits are pinned as <tag>@<digest> so teammates' sandboxes are
+# reproducible: the tag says which release, the digest guarantees the bytes.
+# To bump one, look up the new tag and its digest with
+#   docker buildx imagetools inspect sbx/<kit>:<tag>
+# (use the top-level "Digest:", the multi-platform index).
 # To pin a different k0s release:
 #   - source: ./kits/k0s
 #     args:
 #       version: "v1.37.4+k0s.0"
+# helm comes from the Docker Hardened Images helm image (dhi.io/helm), so the
+# host needs `docker login dhi.io` to build it. To pin Helm 3 instead of 4:
+#   - source: ./kits/helm
+#     args:
+#       version: "3.22.2"
 kits:
-  - sbx/claude
-  - sbx/git-ssh-sign
+  - sbx/claude:2.1.355@sha256:3a14f02d76f775b0675a51c750b53d211b424d3eea6d735f1d0cc285eba9c1ab
+  - sbx/git-ssh-sign:1.0.4@sha256:4525b226a253a07a230823d6ae627488d0a2d1e9c6170f57821572bf788e701c
   - ./kits/k0s
+  - ./kits/helm
