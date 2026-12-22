@@ -49,10 +49,11 @@ capabilities:
           - raw.githubusercontent.com # local-path-provisioner manifest
           - helm.coder.com # Coder chart repo
           - ghcr.io # ghcr.io/coder/coder
-          - "*.githubusercontent.com" # ghcr.io redirects blob downloads here
+          - "*.githubusercontent.com" # ghcr.io blobs redirect to pkg-containers.githubusercontent.com
           - registry-1.docker.io # postgres, local-path-provisioner, busybox
           - auth.docker.io
-          - production.cloudflare.docker.com
+          - production.cloudfront.docker.com # Docker Hub blob downloads redirect here
+          - production.cloudflare.docker.com # older Docker Hub CDN host
 
   - type: com.docker.sandbox/lifecycle@1
     config:
