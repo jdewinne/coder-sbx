@@ -17,11 +17,25 @@ The coder kit installs in the background at sandbox start; follow it with
 `tail -f /var/log/coder-install.log`, or check `helm ls -n coder` inside the sandbox.
 
 Coder is a NodePort service on `30080`, which `sbxenv.yaml` publishes on host
-port `3000`. Open it and create the first (admin) user:
+port `3000`:
 
 ```bash
 open http://localhost:3000
 ```
+
+The `coder-sbx-template` kit creates the admin user, so there is no need to sign
+up. The email is `admin@example.com` (kit arg `adminEmail`) and the password is
+generated for each cluster. Read both from inside the sandbox:
+
+```bash
+KUBECONFIG=~/.kube/config k0s kubectl -n coder get secret coder-admin \
+  -o go-template='{{range $k, $v := .data}}{{$k}}: {{$v | base64decode}}{{"\n"}}{{end}}'
+```
+
+The admin is created after the workspace image is built, so wait for that
+(`tail -f /var/log/coder-sbx-template-install.log`). If you sign up first, the
+kit leaves your user alone and does not push the template. Without this kit, the
+first user to sign up becomes the admin.
 
 Sandbox creation fails if the host port is already taken. Give each additional
 sandbox its own with `--env-arg hostPort=<port>`. If you change the kit's
@@ -67,13 +81,8 @@ template: no workspace has been started with it yet.
      --from-literal=DOCKER_USERNAME=<user> --from-literal=DOCKER_PAT=<token>
    ```
 
-4. Log in to Coder with the admin the kit created, and create a workspace from
-   `docker-sbx`:
-
-   ```bash
-   KUBECONFIG=~/.kube/config k0s kubectl -n coder get secret coder-admin \
-     -o go-template='{{range $k, $v := .data}}{{$k}}: {{$v | base64decode}}{{"\n"}}{{end}}'
-   ```
+4. Log in to Coder with the admin the kit created (see
+   [Using Coder](#using-coder)), and create a workspace from `docker-sbx`.
 
 All workspaces share that one Docker identity.
 
