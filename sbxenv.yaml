@@ -18,9 +18,13 @@ workspace: .
 
 # Kits layered onto the sandbox. A reference starting with "./" is a local kit
 # directory (resolved from this file); anything else is a published Docker Hub kit.
+# Published kits are unpinned (latest); add a tag, e.g. sbx/claude:<version>,
+# to make teammates' sandboxes reproducible.
 # To pin a different k0s release:
 #   - source: ./kits/k0s
 #     args:
 #       version: "v1.37.4+k0s.0"
 kits:
+  - sbx/claude
+  - sbx/git-ssh-sign
   - ./kits/k0s
