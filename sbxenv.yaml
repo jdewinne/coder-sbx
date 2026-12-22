@@ -32,8 +32,16 @@ workspace: .
 #   - source: ./kits/helm
 #     args:
 #       version: "3.22.2"
+# The coder kit installs Coder (+ PostgreSQL, local-path storage) into the k0s
+# cluster at startup, so it must come after the k0s and helm kits. Pin a chart
+# version or set the access URL with:
+#   - source: ./kits/coder
+#     args:
+#       version: "2.40.2"
+#       accessUrl: "http://localhost:3000"
 kits:
   - sbx/claude:2.1.355@sha256:3a14f02d76f775b0675a51c750b53d211b424d3eea6d735f1d0cc285eba9c1ab
   - sbx/git-ssh-sign:1.0.4@sha256:4525b226a253a07a230823d6ae627488d0a2d1e9c6170f57821572bf788e701c
   - ./kits/k0s
   - ./kits/helm
+  - ./kits/coder

@@ -1,0 +1,178 @@
+# syntax=docker/sandbox-kit:3
+schemaVersion: "3"
+kind: mixin
+displayName: Coder
+description: Installs Coder (with PostgreSQL and local-path storage) into the k0s cluster at sandbox start
+sourceUrl: https://github.com/coder/coder
+licenses: [AGPL-3.0]
+
+# Needs the k0s kit (the cluster) and the helm kit (the CLI) in the same sandbox.
+# List ./kits/k0s and ./kits/helm before this kit in sbxenv.yaml.
+
+args:
+  version:
+    default: ""
+    pattern: '^([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?)?$'
+    description: Coder helm chart version (e.g. 2.40.2). Empty installs the latest.
+    env: CODER_VERSION
+  accessUrl:
+    default: ""
+    description: >-
+      CODER_ACCESS_URL. Empty keeps the chart default, the in-cluster service
+      URL, which is what workspace pods use. Set it if you reach Coder through
+      a published port and need the CLI or external agents to use that URL.
+    env: CODER_ACCESS_URL
+  nodePort:
+    default: "30080"
+    pattern: '^3[0-2][0-9]{3}$'
+    description: NodePort for the Coder service (30000-32767)
+    env: CODER_NODE_PORT
+  postgresVersion:
+    default: "17"
+    pattern: '^[0-9]+$'
+    description: Major version of the postgres image from Docker Hub
+    env: POSTGRES_VERSION
+  localPathVersion:
+    default: "v0.0.31"
+    pattern: '^v[0-9]+\.[0-9]+\.[0-9]+$'
+    description: rancher/local-path-provisioner release (gives the cluster a default StorageClass)
+    env: LOCAL_PATH_VERSION
+
+capabilities:
+  - type: com.docker.sandbox/network-policy@1
+    config:
+      # Nothing is downloaded while the sandbox is built; everything below is
+      # fetched by the startup hook and by the cluster pulling images.
+      # Tune with `sbx policy log <sandbox>` if a pull is denied.
+      runtime:
+        allow:
+          - raw.githubusercontent.com # local-path-provisioner manifest
+          - helm.coder.com # Coder chart repo
+          - ghcr.io # ghcr.io/coder/coder
+          - "*.githubusercontent.com" # ghcr.io blobs redirect to pkg-containers.githubusercontent.com
+          - registry-1.docker.io # postgres, local-path-provisioner, busybox
+          - auth.docker.io
+          - production.cloudfront.docker.com # Docker Hub blob downloads redirect here
+          - production.cloudflare.docker.com # older Docker Hub CDN host
+
+  - type: com.docker.sandbox/lifecycle@1
+    config:
+      startup:
+        # Runs after the k0s kit's controller (which is also started in the
+        # background), so it first waits for the API server. Every step is
+        # idempotent (apply / upgrade --install, secret created once), so it is
+        # safe on each boot; state lives on the k0s data dir and resumes.
+        - description: Install Coder into the k0s cluster
+          user: "0"
+          background: true
+          env: [CODER_VERSION, CODER_ACCESS_URL, CODER_NODE_PORT, POSTGRES_VERSION, LOCAL_PATH_VERSION]
+          command: |
+            exec >>/var/log/coder-install.log 2>&1
+            set -eu
+            export KUBECONFIG=/var/lib/k0s/pki/admin.conf
+            k() { k0s kubectl "$@"; }
+
+            # Wait for the API server (the k0s kit starts the controller in the background).
+            for i in $(seq 1 120); do k get --raw /readyz >/dev/null 2>&1 && break; sleep 2; done
+            k get --raw /readyz >/dev/null
+            k wait --for=condition=Ready node --all --timeout=300s
+
+            # Kubeconfig for the agent user.
+            home=$(getent passwd agent | cut -d: -f6)
+            install -d -o agent -g agent -m 0700 "$home/.kube"
+            install -o agent -g agent -m 0600 "$KUBECONFIG" "$home/.kube/config"
+
+            # Storage: k0s ships no StorageClass.
+            k apply -f "https://raw.githubusercontent.com/rancher/local-path-provisioner/${LOCAL_PATH_VERSION}/deploy/local-path-storage.yaml"
+            k patch storageclass local-path -p '{"metadata":{"annotations":{"storageclass.kubernetes.io/is-default-class":"true"}}}'
+            k -n local-path-storage rollout status deploy/local-path-provisioner --timeout=300s
+
+            # Postgres
+            k create namespace coder --dry-run=client -o yaml | k apply -f -
+            if ! k -n coder get secret coder-db >/dev/null 2>&1; then
+              pw=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')
+              k -n coder create secret generic coder-db \
+                --from-literal=password="$pw" \
+                --from-literal=url="postgres://coder:${pw}@postgres.coder.svc.cluster.local:5432/coder?sslmode=disable"
+            fi
+            k apply -n coder -f - <<YAML
+            apiVersion: v1
+            kind: Service
+            metadata: {name: postgres}
+            spec:
+              clusterIP: None
+              selector: {app: postgres}
+              ports: [{name: pg, port: 5432}]
+            ---
+            apiVersion: apps/v1
+            kind: StatefulSet
+            metadata: {name: postgres}
+            spec:
+              serviceName: postgres
+              replicas: 1
+              selector: {matchLabels: {app: postgres}}
+              template:
+                metadata: {labels: {app: postgres}}
+                spec:
+                  containers:
+                    - name: postgres
+                      image: postgres:${POSTGRES_VERSION}
+                      env:
+                        - {name: POSTGRES_USER, value: coder}
+                        - {name: POSTGRES_DB, value: coder}
+                        - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+                        - name: POSTGRES_PASSWORD
+                          valueFrom: {secretKeyRef: {name: coder-db, key: password}}
+                      ports: [{containerPort: 5432}]
+                      readinessProbe:
+                        exec: {command: [pg_isready, -U, coder, -d, coder]}
+                        periodSeconds: 5
+                      volumeMounts: [{name: data, mountPath: /var/lib/postgresql/data}]
+              volumeClaimTemplates:
+                - metadata: {name: data}
+                  spec:
+                    accessModes: [ReadWriteOnce]
+                    resources: {requests: {storage: 5Gi}}
+            YAML
+            k -n coder rollout status statefulset/postgres --timeout=600s
+
+            # Coder
+            export HELM_CACHE_HOME=/var/cache/helm HELM_CONFIG_HOME=/root/.config/helm
+            helm repo add coder-v2 https://helm.coder.com/v2 --force-update
+            access_url_env=""
+            [ -z "${CODER_ACCESS_URL:-}" ] || access_url_env="    - name: CODER_ACCESS_URL
+                  value: \"${CODER_ACCESS_URL}\""
+            cat > /tmp/coder-values.yaml <<YAML
+            coder:
+              env:
+                - name: CODER_PG_CONNECTION_URL
+                  valueFrom: {secretKeyRef: {name: coder-db, key: url}}
+            ${access_url_env}
+              service:
+                type: NodePort
+                httpNodePort: ${CODER_NODE_PORT}
+            YAML
+            helm upgrade --install coder coder-v2/coder --namespace coder \
+              ${CODER_VERSION:+--version "$CODER_VERSION"} -f /tmp/coder-values.yaml --wait --timeout 15m
+            rm -f /tmp/coder-values.yaml
+            k -n coder get pods,svc
+
+  - type: com.docker.sandbox/agent-context@2
+    config:
+      content: |
+        Coder runs in the k0s cluster, namespace `coder` (Coder plus a
+        single-replica PostgreSQL StatefulSet on a local-path PVC). It is
+        installed in the background at sandbox start; progress and errors are
+        in /var/log/coder-install.log. Check with `helm ls -n coder`.
+
+        The agent user has a kubeconfig at ~/.kube/config, so `helm` works
+        directly and `k0s kubectl` works with KUBECONFIG=~/.kube/config.
+
+        Coder listens on NodePort 30080 (see the nodePort arg) on the sandbox's
+        eth0. To open it from the host the user must run
+        `sbx port publish <sandbox-name> 3000:30080/tcp` and then browse to
+        http://localhost:3000. The first user to sign up becomes the admin.
+        The database password is in secret `coder-db` in namespace `coder`.
+
+        The firewall must allow what Coder workspaces pull (e.g. the Terraform
+        registry and template sources); this kit only opens what the install needs.
