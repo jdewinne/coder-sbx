@@ -1,0 +1,17 @@
+schemaVersion: "1"
+
+# No `name` on purpose: sbx derives one from the agent + directory, so each
+# worktree/clone gets its own sandbox instead of colliding on a fixed name.
+agent: claude
+
+# "." resolves relative to this file, so it works wherever the repo is cloned.
+workspace: .
+
+# Kits layered onto the sandbox. A reference starting with "./" is a local kit
+# directory (resolved from this file); anything else is a published Docker Hub kit.
+# To pin a different k0s release:
+#   - source: ./kits/k0s
+#     args:
+#       version: "v1.37.4+k0s.0"
+kits:
+  - ./kits/k0s

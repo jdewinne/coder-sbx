@@ -1,0 +1,59 @@
+# syntax=docker/sandbox-kit:3
+schemaVersion: "3"
+kind: mixin
+displayName: k0s
+description: Installs k0s and runs a single-node (controller + worker) cluster at sandbox start
+licenses: [Apache-2.0]
+
+args:
+  version:
+    default: "v1.37.4+k0s.0"
+    pattern: '^v[0-9]+\.[0-9]+\.[0-9]+\+k0s\.[0-9]+$'
+    description: k0s release tag, exactly as published on GitHub
+    env: K0S_VERSION
+
+provides: ["k0s@${{ kit.args.version }}"]
+
+capabilities:
+  - type: com.docker.sandbox/network-policy@1
+    config:
+      # Open only while the install hook runs, closed before the agent starts.
+      install:
+        allow:
+          - github.com
+          - "*.githubusercontent.com" # release assets redirect here
+      # What the running cluster may reach: k0s's bundled images are pulled
+      # at first start. Tune with `sbx policy log <sandbox>` if a pull is denied.
+      runtime:
+        allow:
+          - quay.io
+          - "*.quay.io"
+          - registry.k8s.io
+          - "*.pkg.dev" # registry.k8s.io redirects blob downloads here
+
+  - type: com.docker.sandbox/lifecycle@1
+    config:
+      install:
+        - description: Install the k0s binary
+          user: "0"
+          env: [K0S_VERSION]
+          command: |
+            set -eu
+            case "$(uname -m)" in
+              x86_64)          arch=amd64 ;;
+              aarch64|arm64)   arch=arm64 ;;
+              *) echo "k0s kit: unsupported architecture $(uname -m)" >&2; exit 1 ;;
+            esac
+            curl -fsSL --retry 3 -o /usr/local/bin/k0s \
+              "https://github.com/k0sproject/k0s/releases/download/${K0S_VERSION}/k0s-${K0S_VERSION}-${arch}"
+            chmod 0755 /usr/local/bin/k0s
+            k0s version
+
+      startup:
+        # No init system is assumed, so skip `k0s install` (which writes a
+        # systemd/openrc unit) and run the controller directly. Runs on every
+        # boot; k0s keeps its state in /var/lib/k0s, so restarts resume.
+        - description: Run a single-node k0s cluster in the background
+          user: "0"
+          background: true
+          command: exec k0s controller --single >>/var/log/k0s.log 2>&1
