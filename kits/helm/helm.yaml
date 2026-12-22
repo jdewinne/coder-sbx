@@ -1,0 +1,26 @@
+# syntax=docker/sandbox-kit:3
+schemaVersion: "3"
+kind: mixin
+displayName: Helm
+description: Adds the helm CLI, copied from the Docker Hardened Images helm image
+sourceUrl: https://github.com/helm/helm
+licenses: [Apache-2.0]
+
+args:
+  version:
+    default: "4.3.3"
+    pattern: '^[0-9]+\.[0-9]+\.[0-9]+$'
+    description: Helm release, as a tag of dhi.io/helm (e.g. 4.3.3 or 3.22.2)
+    buildArg: HELM_VERSION
+
+# Allowed here (unlike in the k0s kit) because `version` is a build-time
+# arg, so the reference is expanded into the published descriptor.
+provides: ["helm@${{ kit.args.version }}"]
+
+capabilities:
+  - type: com.docker.sandbox/agent-context@2
+    config:
+      content: |
+        The helm CLI is installed at /usr/local/bin/helm. Chart repositories
+        and registries you `helm repo add` or `helm pull` from must be allowed
+        by the sandbox network policy.

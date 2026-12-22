@@ -24,7 +24,13 @@ workspace: .
 #   - source: ./kits/k0s
 #     args:
 #       version: "v1.37.4+k0s.0"
+# helm comes from the Docker Hardened Images helm image (dhi.io/helm), so the
+# host needs `docker login dhi.io` to build it. To pin Helm 3 instead of 4:
+#   - source: ./kits/helm
+#     args:
+#       version: "3.22.2"
 kits:
   - sbx/claude
   - sbx/git-ssh-sign
   - ./kits/k0s
+  - ./kits/helm
