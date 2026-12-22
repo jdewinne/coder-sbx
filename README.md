@@ -9,7 +9,7 @@ A [Docker sandbox](https://docs.docker.com/ai/sandboxes/) environment that runs
 | `kits/k0s` | Installs k0s and runs a single-node cluster at sandbox start |
 | `kits/helm` | Adds the helm CLI (from the Docker Hardened Images helm image) |
 | `kits/coder` | Installs PostgreSQL, a default StorageClass (local-path) and the Coder chart |
-| `kits/coder-sbx-template` | Adds a Coder template that runs each workspace in a Docker Sandbox |
+| `kits/coder-sbx-template` | Adds a Coder template that gives each workspace a Docker Sandbox |
 
 ## Using Coder
 
@@ -59,12 +59,27 @@ Terraform registry); allow them with `sbx policy allow network`.
 
 ## Workspaces in a Docker Sandbox
 
-The `docker-sbx` template starts a privileged pod that runs the `sbx` daemon.
-The daemon creates one microVM per workspace and the Coder agent runs inside it,
-so the terminal and code-server are in the sandbox, not in the pod. That sandbox
-has its own network policy (`balanced`, plus Coder and `code-server.dev`, set in
-`kits/coder-sbx-template/image/entrypoint.sh`). It is a test
-template.
+The `docker-sbx` template starts a privileged pod that runs the Coder agent and
+the `sbx` daemon. The daemon creates one microVM per workspace, and code-server
+and the terminal run in it:
+
+```
+workspace pod   Coder agent, sbx daemon, your credentials
+└─ microVM      code-server, terminal, coding agents
+```
+
+The microVM gets neither the Coder agent token nor your Coder user secrets, so
+what runs there cannot use them to fetch your SSH key or other credentials from
+Coder. code-server's port is published from the microVM to the pod, and
+`/workspace` is shared between the two. The microVM has its own network policy
+(`balanced` plus `code-server.dev`, set in
+`kits/coder-sbx-template/image/sbx-up.sh`). It is a test template.
+
+This separates you from what runs in the microVM, not from the pod. Use the
+**Sandbox terminal** and **code-server** apps. `coder ssh` and desktop IDEs open
+in the privileged pod, from which a user can likely take over the node, so only
+give access to people you trust with it. Do not run Git or anything else in
+`/workspace` from the pod: the microVM can write hooks and config there.
 
 1. On the host, enable nested virtualization (Apple Silicon M3 or later), then
    create the sandbox. Expect microVMs to be slow when nested.
@@ -76,22 +91,23 @@ template.
 
 2. Inside the sandbox, check `ls -l /dev/kvm` and follow
    `tail -f /var/log/coder-sbx-template-install.log`.
-3. Create the Docker credentials the pods sign in with. The script asks for
-   your username and an access token, and stores them in the secret
-   `docker-sbx-credentials`:
+3. Log in to Coder with the admin the kit created (see
+   [Using Coder](#using-coder)). Under **Account > Secrets**, add these secrets,
+   each with the environment variable of the same name:
 
-   ```bash
-   ./scripts/create-docker-credentials.sh
-   ```
+   | Environment variable | Value |
+   | --- | --- |
+   | `DOCKER_USERNAME` | your Docker username |
+   | `DOCKER_PAT` | a Docker access token |
+   | `GITHUB_TOKEN` | optional: a fine-grained GitHub token |
 
-   Without it, a workspace pod stays in `CreateContainerConfigError`, although
-   Coder shows the build as `running`. Run the script again to change the token;
-   restart a running workspace to pick it up.
+   The GitHub token stays in the pod; `sbx` adds it to the microVM's HTTPS
+   requests to GitHub. The microVM can use it, so limit what it permits. Coder
+   stores secrets in plain text in its database unless
+   [database encryption](https://coder.com/docs/admin/security/database-encryption)
+   is configured.
 
-4. Log in to Coder with the admin the kit created (see
-   [Using Coder](#using-coder)), and create a workspace from `docker-sbx`.
-
-All workspaces share that one Docker identity.
+4. Create a workspace from `docker-sbx`. Restart it after changing a secret.
 
 The pod image is built on `dhi.io/debian-base`, so the host needs
 `docker login dhi.io`, as for the helm kit.

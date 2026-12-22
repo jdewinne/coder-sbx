@@ -1,5 +1,6 @@
-# Coder workspace backed by a Docker Sandbox: a privileged pod runs the sbx
-# daemon, and the Coder agent runs inside a microVM that sbx starts.
+# Coder workspace backed by a Docker Sandbox: a privileged pod runs the Coder
+# agent and the sbx daemon; code-server and the terminal run inside a microVM
+# that sbx starts, which holds neither the agent token nor user secrets.
 terraform {
   required_providers {
     coder      = { source = "coder/coder" }
@@ -20,12 +21,6 @@ variable "image" {
   type        = string
   default     = "docker-sbx-coder:local"
   description = "Image built from image/Dockerfile. Use a registry reference on a real cluster."
-}
-
-variable "credentials_secret" {
-  type        = string
-  default     = "docker-sbx-credentials"
-  description = "Secret with DOCKER_USERNAME and DOCKER_PAT, used for sbx login."
 }
 
 data "coder_parameter" "cpu" {
@@ -69,15 +64,30 @@ locals {
 resource "coder_agent" "main" {
   os   = "linux"
   arch = data.coder_provisioner.me.arch
-  dir  = "/workspace"
+  # Not /workspace: the microVM can write there, so the pod runs nothing in it.
+  dir = "/data/home"
 
-  startup_script = <<-EOT
-    set -e
-    # Not "curl | sh", which succeeds when the download fails.
-    curl -fsSL -o /tmp/code-server-install.sh https://code-server.dev/install.sh
-    sh /tmp/code-server-install.sh --method=standalone --prefix=/tmp/code-server
-    /tmp/code-server/bin/code-server --auth none --port 13337 >/tmp/code-server.log 2>&1 &
-  EOT
+  startup_script  = "sbx-up"
+  shutdown_script = "sbx stop workspace"
+
+  # These would open in the pod rather than the microVM. Hiding them is not a
+  # security boundary: the workspace owner can still reach the pod.
+  display_apps {
+    vscode                 = false
+    vscode_insiders        = false
+    web_terminal           = false
+    ssh_helper             = false
+    port_forwarding_helper = false
+  }
+}
+
+resource "coder_app" "terminal" {
+  agent_id     = coder_agent.main.id
+  slug         = "terminal"
+  display_name = "Sandbox terminal"
+  icon         = "/icon/terminal.svg"
+  command      = "sbx exec -it -w /workspace workspace bash"
+  share        = "owner"
 }
 
 resource "coder_app" "code-server" {
@@ -183,10 +193,9 @@ resource "kubernetes_deployment_v1" "main" {
             name  = "XDG_CONFIG_HOME"
             value = "/data/config"
           }
-          env_from {
-            secret_ref {
-              name = var.credentials_secret
-            }
+          env {
+            name  = "CODER_AGENT_DEVCONTAINERS_ENABLE"
+            value = "false"
           }
 
           # The limit leaves 2 GB for the daemon on top of the microVM.
