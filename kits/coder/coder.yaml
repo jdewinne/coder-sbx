@@ -10,6 +10,9 @@ licenses: [AGPL-3.0]
 # `requires` makes composition fail without them and orders their hooks first.
 requires: ["k0s-cluster", "helm"]
 
+# Required by the coder-sbx-template kit; versions the install, not the chart.
+provides: ["coder@1"]
+
 args:
   version:
     default: ""
