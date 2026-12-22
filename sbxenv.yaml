@@ -1,7 +1,16 @@
 schemaVersion: "1"
 
-# No `name` on purpose: sbx derives one from the agent + directory, so each
-# worktree/clone gets its own sandbox instead of colliding on a fixed name.
+# Sandbox names must be unique, and this sbx requires `name` to be set here.
+# So it comes from an arg: give each worktree/clone its own sandbox with
+#   sbx env run --env-arg sandbox=coder-sbx-<worktree>
+# Without the flag, the default below is used (one shared sandbox).
+args:
+  sandbox:
+    default: coder-sbx
+    description: Sandbox name; override per worktree to avoid collisions
+
+name: "${{ env.args.sandbox }}"
+
 agent: claude
 
 # "." resolves relative to this file, so it works wherever the repo is cloned.
@@ -9,9 +18,13 @@ workspace: .
 
 # Kits layered onto the sandbox. A reference starting with "./" is a local kit
 # directory (resolved from this file); anything else is a published Docker Hub kit.
+# Published kits are unpinned (latest); add a tag, e.g. sbx/claude:<version>,
+# to make teammates' sandboxes reproducible.
 # To pin a different k0s release:
 #   - source: ./kits/k0s
 #     args:
 #       version: "v1.37.4+k0s.0"
 kits:
+  - sbx/claude
+  - sbx/git-ssh-sign
   - ./kits/k0s
