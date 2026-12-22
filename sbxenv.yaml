@@ -33,8 +33,8 @@ workspace: .
 #     args:
 #       version: "3.22.2"
 # The coder kit installs Coder (+ PostgreSQL, local-path storage) into the k0s
-# cluster at startup, so it must come after the k0s and helm kits. Pin a chart
-# version or set the access URL with:
+# cluster at startup. It `requires` the k0s and helm kits, which orders their
+# hooks first. Pin a chart version or set the access URL with:
 #   - source: ./kits/coder
 #     args:
 #       version: "2.40.2"
