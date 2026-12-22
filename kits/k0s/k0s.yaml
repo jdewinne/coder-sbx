@@ -24,6 +24,8 @@ capabilities:
         allow:
           - github.com
           - "*.githubusercontent.com" # release assets redirect here
+          - deb.debian.org # apt: util-linux `mount`, which the kubelet execs
+          - dhi.io
       # What the running cluster may reach: k0s's bundled images are pulled
       # at first start. Tune with `sbx policy log <sandbox>` if a pull is denied.
       runtime:
@@ -50,8 +52,40 @@ capabilities:
               "https://github.com/k0sproject/k0s/releases/download/${K0S_VERSION}/k0s-${K0S_VERSION}-${arch}"
             chmod 0755 /usr/local/bin/k0s
             k0s version
+        # The image ships no `mount` binary; the kubelet execs it for every
+        # pod volume (e.g. the projected service-account token tmpfs), so
+        # without it pods stay in ContainerCreating with
+        # `exec: "mount": executable file not found in $PATH`.
+        - description: Install the mount binary the kubelet needs
+          user: "0"
+          command: |
+            set -eu
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update -qq
+            apt-get install -y -o Dpkg::Options::=--force-confold mount
+            command -v mount
 
       startup:
+        # Two sandbox quirks, each of which stops the cluster coming up. Both
+        # are per-boot state (/dev and mounts do not persist), so they live
+        # here rather than in the install hook.
+        #  1. /dev/kmsg: the kubelet opens it unconditionally and exits. It is
+        #     absent in this container, and creating it with mknod does not
+        #     help: the kernel has dmesg_restrict=1, so even root gets
+        #     "operation not permitted". A symlink to /dev/null satisfies the
+        #     open (the kubelet only uses it to watch for OOM kills).
+        #  2. Data dir: / is an overlay filesystem and containerd's overlayfs
+        #     snapshotter cannot nest on it (`mount ... overlay ... invalid
+        #     argument`, pod sandboxes fail). /var/lib/docker is a separate
+        #     ext4 disk, so bind a directory from it over /var/lib/k0s.
+        - description: Prepare /dev/kmsg and an ext4-backed k0s data dir
+          user: "0"
+          command: |
+            set -eu
+            [ -e /dev/kmsg ] || ln -s /dev/null /dev/kmsg
+            mkdir -p /var/lib/k0s /var/lib/docker/k0s
+            mountpoint -q /var/lib/k0s || mount --bind /var/lib/docker/k0s /var/lib/k0s
+
         # No init system is assumed, so skip `k0s install` (which writes a
         # systemd/openrc unit) and run the controller directly. Runs on every
         # boot; k0s keeps its state in /var/lib/k0s, so restarts resume.
