@@ -12,7 +12,9 @@ args:
     description: k0s release tag, exactly as published on GitHub
     env: K0S_VERSION
 
-provides: ["k0s@${{ kit.args.version }}"]
+# No `provides`: entries must be versioned and may only expand build-time args
+# (buildArg), but `version` above is an install-time arg (env), and nothing
+# here needs to be required by other kits.
 
 capabilities:
   - type: com.docker.sandbox/network-policy@1
