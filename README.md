@@ -15,12 +15,21 @@ A [Docker sandbox](https://docs.docker.com/ai/sandboxes/) environment that runs
 The coder kit installs in the background at sandbox start; follow it with
 `tail -f /var/log/coder-install.log`, or check `helm ls -n coder` inside the sandbox.
 
-Coder is a NodePort service on `30080`. Publish it from the host, then open it
-and create the first (admin) user:
+Coder is a NodePort service on `30080`, which `sbxenv.yaml` publishes on host
+port `3000`. Open it and create the first (admin) user:
+
+```bash
+open http://localhost:3000
+```
+
+Sandbox creation fails if the host port is already taken. Give each additional
+sandbox its own with `--env-arg hostPort=<port>`. If you change the kit's
+`nodePort` arg, change `ports` in `sbxenv.yaml` to match.
+
+For a sandbox that already exists, publish the port from the host:
 
 ```bash
 sbx port publish <sandbox-name> 3000:30080/tcp
-open http://localhost:3000
 ```
 
 The agent user has `~/.kube/config`, so `helm` works directly and
