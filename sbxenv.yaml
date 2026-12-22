@@ -19,6 +19,18 @@ agent: claude
 # "." resolves relative to this file, so it works wherever the repo is cloned.
 workspace: .
 
+# Workspaces from the coder-sbx-template kit start microVMs, so the sandbox
+# needs /dev/kvm. Nested virtualization is experimental, needs Apple Silicon M3
+# or later, and must be enabled on the host first:
+#   sbx settings set platform.allowExperimentalFeatures true
+#   sbx settings set feature.sandbox-nested true
+# Without that, remove `nested`. The disks are sized for the workspace image and
+# VM disks.
+sandboxOptions:
+  nested: true
+  rootSize: 60g
+  dockerSize: 40g
+
 # Publishes Coder (NodePort 30080, the coder kit's nodePort) on the host, so it is
 # reachable at http://localhost:3000. Creating the sandbox fails if the host port
 # is taken, so give a second sandbox another one with --env-arg hostPort=3001.
@@ -55,3 +67,4 @@ kits:
   - ./kits/k0s
   - ./kits/helm
   - ./kits/coder
+  - ./kits/coder-sbx-template

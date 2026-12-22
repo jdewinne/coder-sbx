@@ -1,0 +1,113 @@
+# syntax=docker/sandbox-kit:3
+schemaVersion: "3"
+kind: mixin
+displayName: Coder sbx template
+description: Adds a Coder workspace template that runs each workspace in a Docker Sandbox (sbx)
+licenses: [Apache-2.0]
+
+requires: ["coder@1"]
+
+args:
+  template:
+    default: "docker-sbx"
+    pattern: '^[a-z0-9][a-z0-9-]*$'
+    description: Name of the template in Coder
+    env: CODER_SBX_TEMPLATE
+  adminEmail:
+    default: "admin@example.com"
+    pattern: '^[^@"\\ ]+@[^@"\\ ]+$'
+    description: Email of the Coder admin created when Coder has no users yet
+    env: CODER_ADMIN_EMAIL
+
+capabilities:
+  - type: com.docker.sandbox/network-policy@1
+    config:
+      runtime:
+        allow:
+          # Workspace image build: base image and docker-sbx from DHI
+          - dhi.io
+          - registry-1.docker.io
+          - auth.docker.io
+          - production.cloudfront.docker.com
+          - production.cloudflare.docker.com
+          # Terraform providers, fetched by the Coder provisioner
+          - registry.terraform.io
+          - releases.hashicorp.com
+          - github.com
+          - "*.githubusercontent.com"
+          # sbx inside the workspace pod: sign-in and sandbox images
+          - login.docker.com
+          - hub.docker.com
+          - api.docker.com
+          # code-server, installed inside the microVM
+          - code-server.dev
+
+  - type: com.docker.sandbox/lifecycle@1
+    config:
+      startup:
+        # Every step is safe to repeat on each boot.
+        - description: Build the sbx workspace image and push the Coder template
+          user: "0"
+          background: true
+          env: [CODER_SBX_TEMPLATE, CODER_ADMIN_EMAIL]
+          command: |
+            exec >>/var/log/coder-sbx-template-install.log 2>&1
+            set -eu
+            export KUBECONFIG=/var/lib/k0s/pki/admin.conf
+            k() { k0s kubectl "$@"; }
+            src=/usr/local/share/coder-sbx-template
+
+            # The coder kit installs in the background; wait for it.
+            for i in $(seq 1 360); do k -n coder rollout status deploy/coder --timeout=5s >/dev/null 2>&1 && break; sleep 5; done
+            k -n coder rollout status deploy/coder --timeout=5s
+            for i in $(seq 1 60); do docker info >/dev/null 2>&1 && break; sleep 2; done
+
+            # k0s has its own containerd, so import the image into it.
+            docker build -t docker-sbx-coder:local "$src/image"
+            docker save docker-sbx-coder:local | k0s ctr -n k8s.io images import -
+
+            ip=$(k -n coder get svc coder -o jsonpath='{.spec.clusterIP}')
+            url="http://$ip"
+            c() { curl -fsS --noproxy '*' "$@"; }
+            for i in $(seq 1 60); do c "$url/healthz" >/dev/null 2>&1 && break; sleep 2; done
+
+            if ! k -n coder get secret coder-admin >/dev/null 2>&1; then
+              if c -o /dev/null "$url/api/v2/users/first" 2>/dev/null; then
+                echo "Coder already has users; push the template yourself (see the repo README)."
+                exit 0
+              fi
+              pw="Aa1!$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+              k -n coder create secret generic coder-admin \
+                --from-literal=email="$CODER_ADMIN_EMAIL" --from-literal=password="$pw"
+            fi
+            email=$(k -n coder get secret coder-admin -o jsonpath='{.data.email}' | base64 -d)
+            pw=$(k -n coder get secret coder-admin -o jsonpath='{.data.password}' | base64 -d)
+            if ! c -o /dev/null "$url/api/v2/users/first" 2>/dev/null; then
+              c -H 'Content-Type: application/json' -o /dev/null "$url/api/v2/users/first" \
+                -d "{\"email\":\"$email\",\"username\":\"admin\",\"password\":\"$pw\"}"
+            fi
+            token=$(c -H 'Content-Type: application/json' "$url/api/v2/users/login" \
+              -d "{\"email\":\"$email\",\"password\":\"$pw\"}" \
+              | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["session_token"])')
+
+            case "$(uname -m)" in x86_64) arch=amd64 ;; *) arch=arm64 ;; esac
+            c -o /usr/local/bin/coder "$url/bin/coder-linux-$arch"
+            chmod 0755 /usr/local/bin/coder
+
+            CODER_URL="$url" CODER_SESSION_TOKEN="$token" NO_PROXY="$ip" no_proxy="$ip" \
+              coder templates push "$CODER_SBX_TEMPLATE" -d "$src/template" \
+              --variable namespace=coder --yes
+
+  - type: com.docker.sandbox/agent-context@2
+    config:
+      content: |
+        A Coder template (default name `docker-sbx`) runs each workspace as a
+        privileged pod with an sbx daemon and the Coder agent inside an sbx
+        microVM. Progress of its install is in
+        /var/log/coder-sbx-template-install.log. Sources are in
+        /usr/local/share/coder-sbx-template.
+
+        Workspaces need /dev/kvm in this sandbox (nested virtualization) and the
+        secret `docker-sbx-credentials` (DOCKER_USERNAME, DOCKER_PAT) in
+        namespace `coder`, which the user creates. The admin login the kit
+        creates is in secret `coder-admin` in namespace `coder`.
