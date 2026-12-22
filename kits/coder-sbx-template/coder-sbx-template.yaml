@@ -5,7 +5,7 @@ displayName: Coder sbx template
 description: Adds a Coder workspace template that runs each workspace in a Docker Sandbox (sbx)
 licenses: [Apache-2.0]
 
-requires: ["coder@1"]
+requires: ["coder"]
 
 args:
   template:
