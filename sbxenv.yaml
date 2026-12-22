@@ -8,6 +8,9 @@ args:
   sandbox:
     default: coder-sbx
     description: Sandbox name; override per worktree to avoid collisions
+  hostPort:
+    default: "3000"
+    description: Host port for Coder; override when another sandbox already uses it
 
 name: "${{ env.args.sandbox }}"
 
@@ -15,6 +18,13 @@ agent: claude
 
 # "." resolves relative to this file, so it works wherever the repo is cloned.
 workspace: .
+
+# Publishes Coder (NodePort 30080, the coder kit's nodePort) on the host, so it is
+# reachable at http://localhost:3000. Creating the sandbox fails if the host port
+# is taken, so give a second sandbox another one with --env-arg hostPort=3001.
+ports:
+  - sandbox: 30080
+    host: ${{ env.args.hostPort }}
 
 # Kits layered onto the sandbox. A reference starting with "./" is a local kit
 # directory (resolved from this file); anything else is a published Docker Hub kit.
