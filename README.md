@@ -11,6 +11,44 @@ A [Docker sandbox](https://docs.docker.com/ai/sandboxes/) environment that runs
 | `kits/coder` | Installs PostgreSQL, a default StorageClass (local-path) and the Coder chart |
 | `kits/coder-sbx-template` | Adds a Coder template that gives each workspace a Docker Sandbox |
 
+## What runs where
+
+```mermaid
+flowchart LR
+  subgraph host["Host"]
+    browser["Browser"]
+    subgraph outer["Docker Sandbox (microVM), created from sbxenv.yaml"]
+      claude["Claude Code"]
+      subgraph k0s["k0s cluster"]
+        coder["Coder server"]
+        db[("PostgreSQL")]
+        subgraph pod["Workspace pod (privileged), one per workspace"]
+          agent["Coder agent<br/>agent token, user secrets"]
+          sbx["sbx daemon<br/>Docker login, GitHub token"]
+          subgraph vm["Nested Docker Sandbox (microVM), no credentials"]
+            ide["code-server"]
+            term["Terminal, Git, coding agents"]
+          end
+        end
+      end
+    end
+  end
+  github["GitHub"]
+
+  browser -->|"localhost:3000"| coder
+  coder --> db
+  coder <-->|"apps, user secrets"| agent
+  agent -->|"GitHub token"| sbx
+  agent -->|"port 13337"| ide
+  agent -->|"sbx exec"| term
+  term -->|"HTTPS, placeholder token"| sbx
+  sbx -->|"HTTPS, real token"| github
+```
+
+There are two levels of sandbox. The outer one keeps the cluster off your host.
+The nested one keeps what runs in a workspace away from the credentials in its
+pod; see [Workspaces in a Docker Sandbox](#workspaces-in-a-docker-sandbox).
+
 ## Using Coder
 
 The coder kit installs in the background at sandbox start; follow it with
@@ -61,12 +99,7 @@ Terraform registry); allow them with `sbx policy allow network`.
 
 The `docker-sbx` template starts a privileged pod that runs the Coder agent and
 the `sbx` daemon. The daemon creates one microVM per workspace, and code-server
-and the terminal run in it:
-
-```
-workspace pod   Coder agent, sbx daemon, your credentials
-└─ microVM      code-server, terminal, coding agents
-```
+and the terminal run in it (see the [diagram](#what-runs-where)).
 
 The microVM gets neither the Coder agent token nor your Coder user secrets, so
 what runs there cannot use them to fetch your SSH key or other credentials from
