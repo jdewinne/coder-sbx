@@ -39,6 +39,8 @@ capabilities:
           - login.docker.com
           - hub.docker.com
           - api.docker.com
+          - audit.docker.com
+          - marlin-2.docker.com
           # code-server, installed inside the microVM
           - code-server.dev
 
