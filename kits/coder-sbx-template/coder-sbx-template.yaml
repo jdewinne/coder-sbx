@@ -102,12 +102,12 @@ capabilities:
     config:
       content: |
         A Coder template (default name `docker-sbx`) runs each workspace as a
-        privileged pod with an sbx daemon and the Coder agent inside an sbx
-        microVM. Progress of its install is in
+        privileged pod with the Coder agent and an sbx daemon; code-server and
+        the terminal run in an sbx microVM. Progress of its install is in
         /var/log/coder-sbx-template-install.log. Sources are in
         /usr/local/share/coder-sbx-template.
 
         Workspaces need /dev/kvm in this sandbox (nested virtualization) and the
-        secret `docker-sbx-credentials` (DOCKER_USERNAME, DOCKER_PAT) in
-        namespace `coder`, which the user creates. The admin login the kit
+        Coder user secrets DOCKER_USERNAME and DOCKER_PAT (optionally
+        GITHUB_TOKEN), which the user creates. The admin login the kit
         creates is in secret `coder-admin` in namespace `coder`.
