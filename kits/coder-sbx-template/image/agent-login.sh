@@ -63,7 +63,6 @@ claude() {
     proxy:*"unrecognized grant"*) ;;
     *)
       echo "Not signing in: sbx does not protect the Claude login in this workspace."
-      echo "Create a new workspace from the current template and try again."
       return 1
       ;;
   esac

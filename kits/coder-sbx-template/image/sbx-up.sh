@@ -109,14 +109,6 @@ sbx_ exec "$name" sh -c '
   fi
 ' </dev/null
 
-# A microVM from an older version of this template has no agents and no protected
-# logins. It is not replaced, because that would delete what is in it.
-if { [ "$codex" = true ] || [ "$claude" = true ]; } \
-  && ! sbx_ exec "$name" test -d "$agents" </dev/null; then
-  echo "Codex and Claude Code need a new workspace: this one was made with an older template." >&2
-  codex=false claude=false OPENAI_API_KEY='' ANTHROPIC_API_KEY=''
-fi
-
 # Codex: no approval prompts, and without a key, the OAuth login through sbx.
 # This is the system-wide file, so ~/.codex/config.toml overrides it.
 sbx_ exec -u root "$name" sh -c '
@@ -157,8 +149,7 @@ sbx_ exec "$name" sh -c '
 set --
 [ "$codex" != true ] || set -- "$@" codex
 [ "$claude" != true ] || set -- "$@" claude
-sbx_ exec "$name" sh -c '[ ! -d "$0" ] || exec python3 -I "$0/setup-agents.py" "$@"' \
-  "$agents" "$@" </dev/null \
+sbx_ exec "$name" python3 -I "$agents/setup-agents.py" "$@" </dev/null \
   || echo "could not set up the agents in code-server" >&2
 
 # Claude Code reads its settings from the environment of code-server.

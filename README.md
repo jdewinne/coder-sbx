@@ -178,7 +178,6 @@ next start.
   Mode.
 - Use the apps to sign in, not the panels. The **Sign in to Claude** app first
   checks that `sbx` protects the login.
-- Workspaces made with an older version of the template need to be created again.
 
 The extensions are part of the workspace image (about 1.6 GB) and mounted
 read-only into the microVM, so they do not update themselves. Their versions are
