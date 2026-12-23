@@ -48,6 +48,7 @@ capabilities:
           - openvsx.eclipsecontent.org
           # Codex and Claude Code, inside the microVM
           - api.openai.com
+          - auth.openai.com
           - chatgpt.com
           - ab.chatgpt.com
           - api.anthropic.com
@@ -119,6 +120,7 @@ capabilities:
 
         Workspaces need /dev/kvm in this sandbox (nested virtualization) and the
         Coder user secrets DOCKER_USERNAME and DOCKER_PAT (optionally
-        GITHUB_TOKEN, OPENAI_API_KEY for Codex and ANTHROPIC_API_KEY for Claude
-        Code), which the user creates. The admin login the kit
+        GITHUB_TOKEN, CODEX_ACCESS_TOKEN or OPENAI_API_KEY for Codex, and
+        CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY for Claude Code), which the
+        user creates. The admin login the kit
         creates is in secret `coder-admin` in namespace `coder`.

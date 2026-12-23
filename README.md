@@ -24,7 +24,7 @@ flowchart LR
         db[("PostgreSQL")]
         subgraph pod["Workspace pod (privileged), one per workspace"]
           agent["Coder agent<br/>agent token, user secrets"]
-          sbx["sbx daemon<br/>Docker login, GitHub token, AI keys"]
+          sbx["sbx daemon<br/>Docker login, GitHub token, AI credentials"]
           subgraph vm["Nested Docker Sandbox (microVM), no credentials"]
             ide["code-server"]
             term["Terminal, Git, coding agents"]
@@ -38,7 +38,7 @@ flowchart LR
   browser -->|"localhost:3000"| coder
   coder --> db
   coder <-->|"apps, user secrets"| agent
-  agent -->|"GitHub token, AI keys"| sbx
+  agent -->|"GitHub token, AI credentials"| sbx
   agent -->|"port 13337"| ide
   agent -->|"sbx exec"| term
   term -->|"HTTPS, placeholder token"| sbx
@@ -133,13 +133,13 @@ give access to people you trust with it. Do not run Git or anything else in
    | `DOCKER_USERNAME` | your Docker username |
    | `DOCKER_PAT` | a Docker access token |
    | `GITHUB_TOKEN` | optional: a fine-grained GitHub token |
-   | `OPENAI_API_KEY` | optional: adds Codex to code-server |
-   | `ANTHROPIC_API_KEY` | optional: adds Claude Code to code-server |
+   | `CODEX_ACCESS_TOKEN` or `OPENAI_API_KEY` | optional: adds [Codex](#codex-and-claude-code) to code-server |
+   | `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY` | optional: adds [Claude Code](#codex-and-claude-code) to code-server |
 
-   The last three stay in the pod; `sbx` adds them to the microVM's HTTPS
-   requests to that service. The microVM can use them, so limit what the token
-   permits and set a spending limit on the keys. Coder stores secrets in plain
-   text in its database unless
+   All of these stay in the pod; `sbx` adds the last three rows to the microVM's
+   HTTPS requests to that service. The microVM can use them, so limit what the
+   GitHub token permits and set a spending limit on API keys. Coder stores
+   secrets in plain text in its database unless
    [database encryption](https://coder.com/docs/admin/security/database-encryption)
    is configured.
 
@@ -150,16 +150,24 @@ The pod image is built on `dhi.io/debian-base`, so the host needs
 
 ### Codex and Claude Code
 
-With their key set, the workspace installs the Codex and Claude Code extensions
+With a credential set, the workspace installs the Codex and Claude Code extensions
 in code-server. They are tabs in the right-hand side bar, next to **Chat**; if
 they are not shown, open the **…** menu there. That is separate from the Copilot
 chat, which needs its own GitHub sign-in.
+
+If your company does not allow API keys, use a token that belongs to your
+subscription. It wins when both are set.
+
+| Secret | How to get it |
+| --- | --- |
+| `CLAUDE_CODE_OAUTH_TOKEN` | Run `claude setup-token` on your own machine and sign in with your company account. Valid for one year. |
+| `CODEX_ACCESS_TOKEN` | Create one under [Access tokens](https://chatgpt.com/admin/access-tokens), with the **Codex** scope if asked. It starts with `at-`. Needs ChatGPT Business or Enterprise, and an owner has to [allow access tokens](https://learn.chatgpt.com/docs/enterprise/access-tokens). |
 
 - The first start downloads them in the background (Codex is about 470 MB).
   Reload the page if they do not appear.
 - Trust the folder when code-server asks. They are hidden in Restricted Mode.
 - Do not sign in or enter a key in the extension: that would be stored in the
-  microVM. They use a placeholder that `sbx` replaces with your key.
+  microVM. They use a placeholder that `sbx` replaces with the real value.
 - "Not compatible with the current version of code-server" when installing an
   extension usually means the microVM cannot reach the extension store.
 

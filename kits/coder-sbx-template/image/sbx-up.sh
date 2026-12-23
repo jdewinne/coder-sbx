@@ -6,10 +6,13 @@
 #   DOCKER_USERNAME, DOCKER_PAT   required, for sbx login
 #   GITHUB_TOKEN                  optional; stays in the pod, and sbx adds it to
 #                                 the microVM's requests to GitHub
-#   OPENAI_API_KEY                optional; adds Codex to code-server
-#   ANTHROPIC_API_KEY             optional; adds Claude Code to code-server
-# The microVM gets a placeholder for the last two, which sbx replaces with the
-# key on requests to that provider's API.
+#   CODEX_ACCESS_TOKEN or OPENAI_API_KEY
+#                                 optional; adds Codex to code-server
+#   CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY
+#                                 optional; adds Claude Code to code-server
+# The first of each pair uses a subscription (ChatGPT or Claude) and wins when
+# both are set. The microVM only gets placeholders for these four; sbx replaces
+# them with the real value on requests to the provider.
 set -eu
 
 name=workspace
@@ -45,20 +48,64 @@ else
   sbx_ secret rm github --force </dev/null >/dev/null 2>&1 || true
 fi
 
+# Which credential each agent uses: token, key or none.
+codex_auth=none
+[ -z "${OPENAI_API_KEY:-}" ] || codex_auth=key
+[ -z "${CODEX_ACCESS_TOKEN:-}" ] || codex_auth=token
+claude_auth=none
+[ -z "${ANTHROPIC_API_KEY:-}" ] || claude_auth=key
+[ -z "${CLAUDE_CODE_OAUTH_TOKEN:-}" ] || claude_auth=token
+
+# These fixed strings are all that the microVM sees. The prefixes matter: Codex
+# rejects an access token that does not start with "at-".
+codex_token_placeholder=at-placeholder-codex-from-coder-secret
+openai_key_placeholder=sk-placeholder-openai-from-coder-secret
+claude_token_placeholder=sk-ant-oat01-placeholder-from-coder-secret
+anthropic_key_placeholder=sk-ant-placeholder-from-coder-secret
+
 # Custom secrets, because the "shell" sandbox gets no placeholder for sbx's
-# built-in openai and anthropic secrets. Usage: agent_key HOST ENV PLACEHOLDER KEY
-agent_key() {
-  # Also drops a key left over from an earlier start.
-  sbx_ secret rm --placeholder "$3" --force </dev/null >/dev/null 2>&1 || true
-  [ -n "$4" ] || return 0
-  printf '%s' "$4" | sbx_ secret set-custom --host "$1" --env "$2" \
-    --placeholder "$3" --value-stdin \
-    || echo "could not store $2; the agent that uses it will not work" >&2
+# built-in openai and anthropic secrets, and those take no subscription token.
+# The secret is read from stdin. Usage: store_secret ENV PLACEHOLDER HOST...
+store_secret() {
+  env_name=$1 placeholder=$2
+  shift 2
+  for host in "$@"; do
+    set -- "$@" --host "$host"
+    shift
+  done
+  sbx_ secret set-custom "$@" --env "$env_name" --placeholder "$placeholder" --value-stdin \
+    || echo "could not store $env_name; the agent that uses it will not work" >&2
 }
-openai_placeholder=sk-placeholder-openai-from-coder-secret
-anthropic_placeholder=sk-ant-placeholder-from-coder-secret
-agent_key api.openai.com OPENAI_API_KEY "$openai_placeholder" "${OPENAI_API_KEY:-}"
-agent_key api.anthropic.com ANTHROPIC_API_KEY "$anthropic_placeholder" "${ANTHROPIC_API_KEY:-}"
+
+# Drop what an earlier start stored, then store what is in use now.
+for placeholder in "$codex_token_placeholder" "$openai_key_placeholder" \
+  "$claude_token_placeholder" "$anthropic_key_placeholder"; do
+  sbx_ secret rm --placeholder "$placeholder" --force </dev/null >/dev/null 2>&1 || true
+done
+case $codex_auth in
+  token)
+    case $CODEX_ACCESS_TOKEN in
+      at-*) ;;
+      *) echo "CODEX_ACCESS_TOKEN does not start with at-; Codex may not work with it" >&2 ;;
+    esac
+    printf '%s' "$CODEX_ACCESS_TOKEN" \
+      | store_secret CODEX_ACCESS_TOKEN "$codex_token_placeholder" auth.openai.com chatgpt.com
+    ;;
+  key)
+    printf '%s' "$OPENAI_API_KEY" \
+      | store_secret OPENAI_API_KEY "$openai_key_placeholder" api.openai.com
+    ;;
+esac
+case $claude_auth in
+  token)
+    printf '%s' "$CLAUDE_CODE_OAUTH_TOKEN" \
+      | store_secret CLAUDE_CODE_OAUTH_TOKEN "$claude_token_placeholder" api.anthropic.com
+    ;;
+  key)
+    printf '%s' "$ANTHROPIC_API_KEY" \
+      | store_secret ANTHROPIC_API_KEY "$anthropic_key_placeholder" api.anthropic.com
+    ;;
+esac
 
 sbx_ ls -q </dev/null | grep -qx "$name" || sbx_ create --name "$name" \
   --cpus "$SBX_CPUS" --memory "${SBX_MEMORY_GB}g" shell /workspace </dev/null
@@ -78,24 +125,29 @@ sbx_ exec "$name" sh -c '
   fi
 ' </dev/null
 
-# Codex reads its key from auth.json. Leave a file that is not ours alone.
+# Codex reads an API key from auth.json: write the placeholder there, or remove it
+# when no key is used. Leave a file that is not ours alone.
 sbx_ exec "$name" sh -c '
-  auth="$HOME/.codex/auth.json"
-  if [ -e "$auth" ] && ! grep -q "$1" "$auth"; then
-    echo "keeping the existing $auth"
-  elif [ -n "$2" ]; then
+  codex_auth=$1 placeholder=$2 file="$HOME/.codex/auth.json"
+  if [ -e "$file" ] && ! grep -q "$placeholder" "$file"; then
+    echo "keeping the existing $file"
+  elif [ "$codex_auth" = key ]; then
     mkdir -p "$HOME/.codex"
-    printf "{\"auth_mode\": \"apikey\", \"OPENAI_API_KEY\": \"%s\"}\n" "$1" >"$auth"
+    printf "{\"auth_mode\": \"apikey\", \"OPENAI_API_KEY\": \"%s\"}\n" "$placeholder" >"$file"
   else
-    rm -f "$auth"
+    rm -f "$file"
   fi
-' sh "$openai_placeholder" "${OPENAI_API_KEY:+yes}" </dev/null
+' sh "$codex_auth" "$openai_key_placeholder" </dev/null
 
-# Claude Code reads its key from the environment of code-server.
+# The other credentials are read from the environment of code-server. These are
+# placeholders too.
 set --
-if [ -n "${ANTHROPIC_API_KEY:-}" ]; then
-  set -- "ANTHROPIC_API_KEY=$anthropic_placeholder" CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
-fi
+[ "$codex_auth" != token ] || set -- "$@" "CODEX_ACCESS_TOKEN=$codex_token_placeholder"
+case $claude_auth in
+  token) set -- "$@" "CLAUDE_CODE_OAUTH_TOKEN=$claude_token_placeholder" ;;
+  key) set -- "$@" "ANTHROPIC_API_KEY=$anthropic_key_placeholder" ;;
+esac
+[ "$claude_auth" = none ] || set -- "$@" CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
 
 # sbx stops a microVM that has no session attached, so code-server runs in the
 # foreground of one that is left running. It listens on all of the microVM's
@@ -119,5 +171,5 @@ extension() {
     "$cs" --list-extensions | grep -qix "$1" || "$cs" --install-extension "$1"
   ' sh "$1" </dev/null || echo "could not install $1; install it from the Extensions view" >&2
 }
-[ -z "${OPENAI_API_KEY:-}" ] || extension openai.chatgpt
-[ -z "${ANTHROPIC_API_KEY:-}" ] || extension anthropic.claude-code
+[ "$codex_auth" = none ] || extension openai.chatgpt
+[ "$claude_auth" = none ] || extension anthropic.claude-code
