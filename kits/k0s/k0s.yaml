@@ -35,6 +35,10 @@ capabilities:
           - "*.quay.io"
           - registry.k8s.io
           - "*.pkg.dev" # registry.k8s.io redirects blob downloads here
+          # Looked up by k0s itself at start; it never resolves (.invalid is a
+          # reserved domain). The second form has the sandbox's search domain.
+          - k0s.invalid
+          - "k0s.invalid.*.docker.internal"
 
   - type: com.docker.sandbox/lifecycle@1
     config:
@@ -62,6 +66,9 @@ capabilities:
           command: |
             set -eu
             export DEBIAN_FRONTEND=noninteractive
+            # Without this apt looks up an SRV record of the sandbox proxy, which
+            # raises an approval request.
+            echo 'Acquire::EnableSrvRecords "false";' > /etc/apt/apt.conf.d/90no-srv-records
             apt-get update -qq
             apt-get install -y -o Dpkg::Options::=--force-confold mount
             command -v mount
@@ -90,7 +97,26 @@ capabilities:
         # No init system is assumed, so skip `k0s install` (which writes a
         # systemd/openrc unit) and run the controller directly. Runs on every
         # boot; k0s keeps its state in /var/lib/k0s, so restarts resume.
+        #
+        # Three things keep cluster traffic from raising approval requests:
+        #  1. NO_PROXY: k0s inherits the sandbox proxy, and the API server would
+        #     send its calls to services (metrics-server) and to the kubelet
+        #     (`kubectl logs`) there. The ranges are k0s's defaults.
+        #  2. resolv.conf without the `search <sandbox>.docker.internal` line.
+        #     Pods inherit it, so every external name was also looked up as
+        #     <name>.<sandbox>.docker.internal.
+        #  3. update-prober off: it polls updates.k0sproject.io. The k0s version
+        #     is pinned by the kit.
         - description: Run a single-node k0s cluster in the background
           user: "0"
           background: true
-          command: exec k0s controller --single >>/var/log/k0s.log 2>&1
+          command: |
+            exec >>/var/log/k0s.log 2>&1
+            set -eu
+            node_ip=$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')
+            export NO_PROXY="${NO_PROXY:+$NO_PROXY,}10.96.0.0/12,10.244.0.0/16,$node_ip,.svc,.cluster.local"
+            export no_proxy="$NO_PROXY"
+            mkdir -p /etc/k0s
+            sed '/^search /d' /etc/resolv.conf > /etc/k0s/resolv.conf
+            exec k0s controller --single --disable-components=update-prober \
+              --kubelet-extra-args=--resolv-conf=/etc/k0s/resolv.conf
