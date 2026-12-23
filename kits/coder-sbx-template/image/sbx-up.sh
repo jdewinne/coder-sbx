@@ -6,10 +6,13 @@
 #   DOCKER_USERNAME, DOCKER_PAT   required, for sbx login
 #   GITHUB_TOKEN                  optional; stays in the pod, and sbx adds it to
 #                                 the microVM's requests to GitHub
-#   OPENAI_API_KEY                optional; adds Codex to code-server
-#   ANTHROPIC_API_KEY             optional; adds Claude Code to code-server
+#   OPENAI_API_KEY                optional; used by Codex
+#   ANTHROPIC_API_KEY             optional; used by Claude Code
 # The microVM gets a placeholder for the last two, which sbx replaces with the
 # key on requests to that provider's API.
+#
+# INSTALL_CODEX and INSTALL_CLAUDE_CODE ("true" or "false") come from the
+# checkboxes of the workspace. A key is ignored when its agent is not selected.
 set -eu
 
 name=workspace
@@ -19,6 +22,9 @@ if [ -z "${DOCKER_USERNAME:-}" ] || [ -z "${DOCKER_PAT:-}" ]; then
   echo "Add the Coder user secrets DOCKER_USERNAME and DOCKER_PAT (Account > Secrets), then restart the workspace." >&2
   exit 1
 fi
+
+[ "${INSTALL_CODEX:-false}" = true ] || OPENAI_API_KEY=
+[ "${INSTALL_CLAUDE_CODE:-false}" = true ] || ANTHROPIC_API_KEY=
 
 # sbx gets a minimal environment, so that neither it nor its daemon inherits the
 # agent token or any user secret; values go over stdin.
@@ -119,5 +125,5 @@ extension() {
     "$cs" --list-extensions | grep -qix "$1" || "$cs" --install-extension "$1"
   ' sh "$1" </dev/null || echo "could not install $1; install it from the Extensions view" >&2
 }
-[ -z "${OPENAI_API_KEY:-}" ] || extension openai.chatgpt
-[ -z "${ANTHROPIC_API_KEY:-}" ] || extension anthropic.claude-code
+[ "${INSTALL_CODEX:-false}" != true ] || extension openai.chatgpt
+[ "${INSTALL_CLAUDE_CODE:-false}" != true ] || extension anthropic.claude-code

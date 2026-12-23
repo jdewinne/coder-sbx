@@ -133,8 +133,8 @@ give access to people you trust with it. Do not run Git or anything else in
    | `DOCKER_USERNAME` | your Docker username |
    | `DOCKER_PAT` | a Docker access token |
    | `GITHUB_TOKEN` | optional: a fine-grained GitHub token |
-   | `OPENAI_API_KEY` | optional: adds Codex to code-server |
-   | `ANTHROPIC_API_KEY` | optional: adds Claude Code to code-server |
+   | `OPENAI_API_KEY` | optional: an OpenAI API key for Codex |
+   | `ANTHROPIC_API_KEY` | optional: an Anthropic API key for Claude Code |
 
    The last three stay in the pod; `sbx` adds them to the microVM's HTTPS
    requests to that service. The microVM can use them, so limit what the token
@@ -150,11 +150,14 @@ The pod image is built on `dhi.io/debian-base`, so the host needs
 
 ### Codex and Claude Code
 
-With their key set, the workspace installs the Codex and Claude Code extensions
-in code-server. They are tabs in the right-hand side bar, next to **Chat**; if
-they are not shown, open the **…** menu there. That is separate from the Copilot
-chat, which needs its own GitHub sign-in.
+Tick **Codex** or **Claude Code** when you create the workspace, or later in its
+settings, to install that extension in code-server. They are tabs in the
+right-hand side bar, next to **Chat**; if they are not shown, open the **…** menu
+there. That is separate from the Copilot chat, which needs its own GitHub
+sign-in.
 
+- Each uses its API key from your Coder user secrets. Without a key the extension
+  is installed but not signed in.
 - The first start downloads them in the background (Codex is about 470 MB).
   Reload the page if they do not appear.
 - Trust the folder when code-server asks. They are hidden in Restricted Mode.

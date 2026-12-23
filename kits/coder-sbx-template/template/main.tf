@@ -47,6 +47,26 @@ data "coder_parameter" "memory" {
   }
 }
 
+data "coder_parameter" "codex" {
+  name         = "codex"
+  display_name = "Codex"
+  description  = "Install the Codex extension in code-server (about 470 MB). Uses the user secret OPENAI_API_KEY."
+  type         = "bool"
+  form_type    = "checkbox"
+  default      = "false"
+  mutable      = true
+}
+
+data "coder_parameter" "claude_code" {
+  name         = "claude_code"
+  display_name = "Claude Code"
+  description  = "Install the Claude Code extension in code-server (about 180 MB). Uses the user secret ANTHROPIC_API_KEY."
+  type         = "bool"
+  form_type    = "checkbox"
+  default      = "false"
+  mutable      = true
+}
+
 data "coder_provisioner" "me" {}
 data "coder_workspace" "me" {}
 data "coder_workspace_owner" "me" {}
@@ -180,6 +200,14 @@ resource "kubernetes_deployment_v1" "main" {
           env {
             name  = "SBX_MEMORY_GB"
             value = data.coder_parameter.memory.value
+          }
+          env {
+            name  = "INSTALL_CODEX"
+            value = data.coder_parameter.codex.value
+          }
+          env {
+            name  = "INSTALL_CLAUDE_CODE"
+            value = data.coder_parameter.claude_code.value
           }
           env {
             name  = "XDG_STATE_HOME"
