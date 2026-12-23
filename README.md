@@ -24,7 +24,7 @@ flowchart LR
         db[("PostgreSQL")]
         subgraph pod["Workspace pod (privileged), one per workspace"]
           agent["Coder agent<br/>agent token, user secrets"]
-          sbx["sbx daemon<br/>Docker login, GitHub token, AI keys"]
+          sbx["sbx daemon<br/>Docker login, GitHub token, AI logins and keys"]
           subgraph vm["Nested Docker Sandbox (microVM), no credentials"]
             ide["code-server"]
             term["Terminal, Git, coding agents"]
@@ -151,20 +151,40 @@ The pod image is built on `dhi.io/debian-base`, so the host needs
 ### Codex and Claude Code
 
 Tick **Codex** or **Claude Code** when you create the workspace, or later in its
-settings, to install that extension in code-server. They are tabs in the
-right-hand side bar, next to **Chat**; if they are not shown, open the **…** menu
-there. That is separate from the Copilot chat, which needs its own GitHub
-sign-in.
+settings. They are tabs in code-server's right-hand side bar, next to **Chat**;
+if they are not shown, open the **…** menu there. That is separate from the
+Copilot chat, which needs its own GitHub sign-in.
 
-- Each uses its API key from your Coder user secrets. Without a key the extension
-  is installed but not signed in.
-- The first start downloads them in the background (Codex is about 470 MB).
-  Reload the page if they do not appear.
-- Trust the folder when code-server asks. They are hidden in Restricted Mode.
-- Do not sign in or enter a key in the extension: that would be stored in the
-  microVM. They use a placeholder that `sbx` replaces with your key.
-- "Not compatible with the current version of code-server" when installing an
-  extension usually means the microVM cannot reach the extension store.
+Sign in with your account (OAuth), using the apps on the workspace page:
+
+- **Sign in to Codex** shows a link. After you sign in, your browser ends on an
+  address that starts with `http://localhost:1455`. Paste that address in the
+  app, within five minutes.
+- **Sign in to Claude** shows a link, and asks for the code you get there.
+
+Or set the user secrets `OPENAI_API_KEY` and `ANTHROPIC_API_KEY`. A key is used
+instead of the login.
+
+`sbx` keeps logins and keys in the pod. The microVM only has placeholders, which
+`sbx` replaces on requests to that service. What runs in the microVM can still
+use the login while the workspace runs. Clearing the checkbox signs out at the
+next start.
+
+- **Both agents run commands and change files without asking.** They can change
+  anything in `/workspace` and use your GitHub token. To be asked, change
+  `claudeCode.initialPermissionMode` in the settings of code-server, or set
+  `approval_policy` and `sandbox_mode` in `~/.codex/config.toml`.
+- Trust the folder when code-server asks. The agents are hidden in Restricted
+  Mode.
+- Use the apps to sign in, not the panels. The **Sign in to Claude** app first
+  checks that `sbx` protects the login.
+- Workspaces made with an older version of the template need to be created again.
+
+The extensions are part of the workspace image (about 1.6 GB) and mounted
+read-only into the microVM, so they do not update themselves. Their versions are
+in `kits/coder-sbx-template/image/Dockerfile`. "Not compatible with the current
+version of code-server" when installing another extension usually means that the
+microVM cannot reach the extension store.
 
 ### On another cluster
 

@@ -1,0 +1,57 @@
+# syntax=docker/sandbox-kit:3
+# Kit for the workspace microVM. It tells sbx which OAuth logins to handle: sbx
+# keeps the tokens in the pod, gives the microVM the sentinels below, and swaps
+# them on requests to the resource hosts. It also answers a token request made in
+# the microVM (Claude's login) with the sentinels. Without this kit, that login
+# would put real tokens in the microVM.
+#
+# The settings are those of Docker's sbx/codex-mixin and sbx/claude-mixin, which
+# also install a second copy of both agents.
+schemaVersion: "3"
+kind: mixin
+displayName: Agent login
+description: Keeps the Codex and Claude logins outside the microVM
+licenses: [Apache-2.0]
+
+capabilities:
+  - type: com.docker.sandbox/network-policy@1
+    config:
+      runtime:
+        allow:
+          - chatgpt.com
+          - auth.openai.com
+          - api.anthropic.com
+          - platform.claude.com
+
+  - type: com.docker.sandbox/credential@1
+    optional: true
+    config:
+      service: openai
+      phase: runtime
+      oauth:
+        resourceHosts: [chatgpt.com]
+        sentinels:
+          accessToken: oai-oat01-proxy-managed
+          refreshToken: oai-ort01-proxy-managed
+        tokenEndpoint: {host: auth.openai.com, path: /oauth/token}
+
+  - type: com.docker.sandbox/credential@1
+    optional: true
+    config:
+      service: anthropic
+      phase: runtime
+      oauth:
+        resourceHosts: [api.anthropic.com]
+        sentinels:
+          accessToken: sk-ant-oat01-proxy-managed
+          refreshToken: sk-ant-ort01-proxy-managed
+        tokenEndpoint: {host: platform.claude.com, path: /v1/oauth/token}
+        # Keeps Claude signed in when the microVM is created again.
+        credentialFile:
+          path: ~/.claude/.credentials.json
+          structure:
+            claudeAiOauth:
+              accessToken: "{{.AccessToken}}"
+              refreshToken: "{{.RefreshToken}}"
+              expiresAt: "{{.ExpiresAt}}"
+              scopes: "{{.Scopes}}"

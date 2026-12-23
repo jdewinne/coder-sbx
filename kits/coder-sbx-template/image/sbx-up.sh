@@ -11,20 +11,26 @@
 # The microVM gets a placeholder for the last two, which sbx replaces with the
 # key on requests to that provider's API.
 #
+# Without a key, the agents use the OAuth logins made with agent-login.sh. sbx
+# keeps those in the pod too; see agent-login.yaml.
+#
 # INSTALL_CODEX and INSTALL_CLAUDE_CODE ("true" or "false") come from the
-# checkboxes of the workspace. A key is ignored when its agent is not selected.
+# checkboxes of the workspace. An agent that is not selected gets no credentials.
 set -eu
 
 name=workspace
 port=13337
+agents=/usr/local/share/agents
 
 if [ -z "${DOCKER_USERNAME:-}" ] || [ -z "${DOCKER_PAT:-}" ]; then
   echo "Add the Coder user secrets DOCKER_USERNAME and DOCKER_PAT (Account > Secrets), then restart the workspace." >&2
   exit 1
 fi
 
-[ "${INSTALL_CODEX:-false}" = true ] || OPENAI_API_KEY=
-[ "${INSTALL_CLAUDE_CODE:-false}" = true ] || ANTHROPIC_API_KEY=
+codex=${INSTALL_CODEX:-false}
+claude=${INSTALL_CLAUDE_CODE:-false}
+[ "$codex" = true ] || OPENAI_API_KEY=
+[ "$claude" = true ] || ANTHROPIC_API_KEY=
 
 # sbx gets a minimal environment, so that neither it nor its daemon inherits the
 # agent token or any user secret; values go over stdin.
@@ -51,6 +57,24 @@ else
   sbx_ secret rm github --force </dev/null >/dev/null 2>&1 || true
 fi
 
+# Sign out of an agent that is no longer selected.
+[ "$codex" = true ] || sbx_ secret rm openai --force </dev/null >/dev/null 2>&1 || true
+[ "$claude" = true ] || sbx_ secret rm anthropic --force </dev/null >/dev/null 2>&1 || true
+
+# sbx asks before a kit may use a login. Nobody is there to answer, so approve
+# our kit here. This file holds hosts, not secrets. sbx reads it from ~/.config,
+# not from XDG_CONFIG_HOME.
+mkdir -p "$HOME/.config/sbx"
+cat >"$HOME/.config/sbx/credentials.yaml" <<'YAML'
+bindings:
+  openai:
+    oauth:
+      domains: [chatgpt.com, auth.openai.com]
+  anthropic:
+    oauth:
+      domains: [api.anthropic.com, platform.claude.com]
+YAML
+
 # Custom secrets, because the "shell" sandbox gets no placeholder for sbx's
 # built-in openai and anthropic secrets. Usage: agent_key HOST ENV PLACEHOLDER KEY
 agent_key() {
@@ -67,7 +91,8 @@ agent_key api.openai.com OPENAI_API_KEY "$openai_placeholder" "${OPENAI_API_KEY:
 agent_key api.anthropic.com ANTHROPIC_API_KEY "$anthropic_placeholder" "${ANTHROPIC_API_KEY:-}"
 
 sbx_ ls -q </dev/null | grep -qx "$name" || sbx_ create --name "$name" \
-  --cpus "$SBX_CPUS" --memory "${SBX_MEMORY_GB}g" shell /workspace </dev/null
+  --cpus "$SBX_CPUS" --memory "${SBX_MEMORY_GB}g" --kit /usr/local/share/agent-login \
+  shell /workspace "$agents:ro" </dev/null
 
 # Starting a stopped microVM can fail the first time after a restart.
 for try in 1 2 3; do
@@ -84,6 +109,37 @@ sbx_ exec "$name" sh -c '
   fi
 ' </dev/null
 
+# A microVM from an older version of this template has no agents and no protected
+# logins. It is not replaced, because that would delete what is in it.
+if { [ "$codex" = true ] || [ "$claude" = true ]; } \
+  && ! sbx_ exec "$name" test -d "$agents" </dev/null; then
+  echo "Codex and Claude Code need a new workspace: this one was made with an older template." >&2
+  codex=false claude=false OPENAI_API_KEY='' ANTHROPIC_API_KEY=''
+fi
+
+# Codex: no approval prompts, and without a key, the OAuth login through sbx.
+# This is the system-wide file, so ~/.codex/config.toml overrides it.
+sbx_ exec -u root "$name" sh -c '
+  config=/etc/codex/config.toml
+  [ "$1" = true ] || { rm -f "$config"; exit 0; }
+  mkdir -p /etc/codex
+  {
+    echo "approval_policy = \"never\""
+    echo "sandbox_mode = \"danger-full-access\""
+    [ -n "$2" ] || cat <<TOML
+forced_login_method = "api"
+model_provider = "sbx"
+
+[model_providers.sbx]
+name = "OpenAI"
+base_url = "https://chatgpt.com/backend-api/codex"
+wire_api = "responses"
+experimental_bearer_token = "oai-oat01-proxy-managed"
+requires_openai_auth = false
+TOML
+  } >"$config"
+' sh "$codex" "${OPENAI_API_KEY:+yes}" </dev/null
+
 # Codex reads its key from auth.json. Leave a file that is not ours alone.
 sbx_ exec "$name" sh -c '
   auth="$HOME/.codex/auth.json"
@@ -97,11 +153,18 @@ sbx_ exec "$name" sh -c '
   fi
 ' sh "$openai_placeholder" "${OPENAI_API_KEY:+yes}" </dev/null
 
-# Claude Code reads its key from the environment of code-server.
+# Before code-server starts, so that it finds the extensions.
 set --
-if [ -n "${ANTHROPIC_API_KEY:-}" ]; then
-  set -- "ANTHROPIC_API_KEY=$anthropic_placeholder" CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
-fi
+[ "$codex" != true ] || set -- "$@" codex
+[ "$claude" != true ] || set -- "$@" claude
+sbx_ exec "$name" sh -c '[ ! -d "$0" ] || exec python3 -I "$0/setup-agents.py" "$@"' \
+  "$agents" "$@" </dev/null \
+  || echo "could not set up the agents in code-server" >&2
+
+# Claude Code reads its settings from the environment of code-server.
+set --
+[ "$claude" != true ] || set -- "$@" CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
+[ -z "${ANTHROPIC_API_KEY:-}" ] || set -- "$@" "ANTHROPIC_API_KEY=$anthropic_placeholder"
 
 # sbx stops a microVM that has no session attached, so code-server runs in the
 # foreground of one that is left running. It listens on all of the microVM's
@@ -116,14 +179,3 @@ fi
 # Published on the pod's loopback, where the agent reaches it.
 sbx_ port ls "$name" </dev/null | grep -qw "$port" \
   || sbx_ port publish "$name" "$port:$port" </dev/null
-
-# Last, because the downloads are large (Codex is about 470 MB) and code-server
-# is usable meanwhile. A failure here does not fail the workspace.
-extension() {
-  sbx_ exec "$name" sh -c '
-    cs=/tmp/code-server/bin/code-server
-    "$cs" --list-extensions | grep -qix "$1" || "$cs" --install-extension "$1"
-  ' sh "$1" </dev/null || echo "could not install $1; install it from the Extensions view" >&2
-}
-[ "${INSTALL_CODEX:-false}" != true ] || extension openai.chatgpt
-[ "${INSTALL_CLAUDE_CODE:-false}" != true ] || extension anthropic.claude-code

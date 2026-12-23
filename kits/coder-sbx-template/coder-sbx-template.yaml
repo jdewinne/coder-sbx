@@ -51,6 +51,10 @@ capabilities:
           - chatgpt.com
           - ab.chatgpt.com
           - api.anthropic.com
+          - mcp-proxy.anthropic.com
+          # Their OAuth logins, handled by sbx in the workspace pod
+          - auth.openai.com
+          - platform.claude.com
 
   - type: com.docker.sandbox/lifecycle@1
     config:
@@ -120,5 +124,7 @@ capabilities:
         Workspaces need /dev/kvm in this sandbox (nested virtualization) and the
         Coder user secrets DOCKER_USERNAME and DOCKER_PAT (optionally
         GITHUB_TOKEN, OPENAI_API_KEY for Codex and ANTHROPIC_API_KEY for Claude
-        Code), which the user creates. The admin login the kit
-        creates is in secret `coder-admin` in namespace `coder`.
+        Code), which the user creates. Instead of a key, the user can sign in
+        with the "Sign in to Codex" and "Sign in to Claude" apps of the
+        workspace. The admin login the kit creates is in secret `coder-admin`
+        in namespace `coder`.

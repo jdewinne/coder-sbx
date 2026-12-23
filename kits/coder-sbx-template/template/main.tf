@@ -50,7 +50,7 @@ data "coder_parameter" "memory" {
 data "coder_parameter" "codex" {
   name         = "codex"
   display_name = "Codex"
-  description  = "Install the Codex extension in code-server (about 470 MB). Uses the user secret OPENAI_API_KEY."
+  description  = "Codex in code-server. Sign in with the \"Sign in to Codex\" app, or set the user secret OPENAI_API_KEY."
   type         = "bool"
   form_type    = "checkbox"
   default      = "false"
@@ -60,7 +60,7 @@ data "coder_parameter" "codex" {
 data "coder_parameter" "claude_code" {
   name         = "claude_code"
   display_name = "Claude Code"
-  description  = "Install the Claude Code extension in code-server (about 180 MB). Uses the user secret ANTHROPIC_API_KEY."
+  description  = "Claude Code in code-server. Sign in with the \"Sign in to Claude\" app, or set the user secret ANTHROPIC_API_KEY."
   type         = "bool"
   form_type    = "checkbox"
   default      = "false"
@@ -107,6 +107,23 @@ resource "coder_app" "terminal" {
   display_name = "Sandbox terminal"
   icon         = "/icon/terminal.svg"
   command      = "sbx exec -it -w /workspace workspace bash"
+  share        = "owner"
+}
+
+# These run in the pod, where sbx keeps the tokens.
+resource "coder_app" "agent_login" {
+  for_each = {
+    for agent, app in {
+      codex  = { name = "Codex", icon = "/icon/openai.svg", selected = data.coder_parameter.codex.value }
+      claude = { name = "Claude", icon = "/icon/claude.svg", selected = data.coder_parameter.claude_code.value }
+    } : agent => app if app.selected == "true"
+  }
+
+  agent_id     = coder_agent.main.id
+  slug         = "login-${each.key}"
+  display_name = "Sign in to ${each.value.name}"
+  icon         = each.value.icon
+  command      = "agent-login ${each.key}"
   share        = "owner"
 }
 
