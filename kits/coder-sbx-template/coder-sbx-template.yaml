@@ -52,6 +52,10 @@ capabilities:
           - ab.chatgpt.com
           - api.anthropic.com
           - mcp-proxy.anthropic.com
+          # Codex downloads its plugin catalog at start
+          - files.openai.com
+          - api.github.com
+          - codeload.github.com
           # Their OAuth logins, handled by sbx in the workspace pod
           - auth.openai.com
           - platform.claude.com
