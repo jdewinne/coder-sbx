@@ -6,6 +6,10 @@
 #   DOCKER_USERNAME, DOCKER_PAT   required, for sbx login
 #   GITHUB_TOKEN                  optional; stays in the pod, and sbx adds it to
 #                                 the microVM's requests to GitHub
+#   OPENAI_API_KEY                optional; adds Codex to code-server
+#   ANTHROPIC_API_KEY             optional; adds Claude Code to code-server
+# The microVM gets a placeholder for the last two, which sbx replaces with the
+# key on requests to that provider's API.
 set -eu
 
 name=workspace
@@ -29,8 +33,10 @@ sbx_ daemon start --detach </dev/null >/tmp/sbx-daemon-start.log 2>&1 \
   || echo "sbx daemon start failed (see /tmp/sbx-daemon-start.log); continuing"
 # Fails harmlessly once a policy exists (restarts, or an org-managed policy).
 sbx_ policy init balanced </dev/null || echo "keeping the existing network policy"
-# "balanced" blocks the code-server installer.
-sbx_ policy allow network code-server.dev </dev/null
+# "balanced" blocks the code-server installer and its extension store (Open VSX).
+# Without the store, code-server reports extensions as "not compatible".
+sbx_ policy allow network \
+  code-server.dev,open-vsx.org,openvsx.eclipsecontent.org </dev/null
 
 if [ -n "${GITHUB_TOKEN:-}" ]; then
   printf '%s' "$GITHUB_TOKEN" | sbx_ secret set github --force
@@ -38,6 +44,21 @@ else
   # Drop a token left over from an earlier start.
   sbx_ secret rm github --force </dev/null >/dev/null 2>&1 || true
 fi
+
+# Custom secrets, because the "shell" sandbox gets no placeholder for sbx's
+# built-in openai and anthropic secrets. Usage: agent_key HOST ENV PLACEHOLDER KEY
+agent_key() {
+  # Also drops a key left over from an earlier start.
+  sbx_ secret rm --placeholder "$3" --force </dev/null >/dev/null 2>&1 || true
+  [ -n "$4" ] || return 0
+  printf '%s' "$4" | sbx_ secret set-custom --host "$1" --env "$2" \
+    --placeholder "$3" --value-stdin \
+    || echo "could not store $2; the agent that uses it will not work" >&2
+}
+openai_placeholder=sk-placeholder-openai-from-coder-secret
+anthropic_placeholder=sk-ant-placeholder-from-coder-secret
+agent_key api.openai.com OPENAI_API_KEY "$openai_placeholder" "${OPENAI_API_KEY:-}"
+agent_key api.anthropic.com ANTHROPIC_API_KEY "$anthropic_placeholder" "${ANTHROPIC_API_KEY:-}"
 
 sbx_ ls -q </dev/null | grep -qx "$name" || sbx_ create --name "$name" \
   --cpus "$SBX_CPUS" --memory "${SBX_MEMORY_GB}g" shell /workspace </dev/null
@@ -57,12 +78,31 @@ sbx_ exec "$name" sh -c '
   fi
 ' </dev/null
 
+# Codex reads its key from auth.json. Leave a file that is not ours alone.
+sbx_ exec "$name" sh -c '
+  auth="$HOME/.codex/auth.json"
+  if [ -e "$auth" ] && ! grep -q "$1" "$auth"; then
+    echo "keeping the existing $auth"
+  elif [ -n "$2" ]; then
+    mkdir -p "$HOME/.codex"
+    printf "{\"auth_mode\": \"apikey\", \"OPENAI_API_KEY\": \"%s\"}\n" "$1" >"$auth"
+  else
+    rm -f "$auth"
+  fi
+' sh "$openai_placeholder" "${OPENAI_API_KEY:+yes}" </dev/null
+
+# Claude Code reads its key from the environment of code-server.
+set --
+if [ -n "${ANTHROPIC_API_KEY:-}" ]; then
+  set -- "ANTHROPIC_API_KEY=$anthropic_placeholder" CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
+fi
+
 # sbx stops a microVM that has no session attached, so code-server runs in the
 # foreground of one that is left running. It listens on all of the microVM's
 # interfaces so that the port can be published.
 pid=/tmp/code-server-session.pid
 if ! kill -0 "$(cat $pid 2>/dev/null)" 2>/dev/null; then
-  sbx_ exec "$name" /tmp/code-server/bin/code-server \
+  sbx_ exec "$name" env "$@" /tmp/code-server/bin/code-server \
     --auth none --bind-addr "0.0.0.0:$port" </dev/null >/tmp/code-server.log 2>&1 &
   echo $! >$pid
 fi
@@ -70,3 +110,14 @@ fi
 # Published on the pod's loopback, where the agent reaches it.
 sbx_ port ls "$name" </dev/null | grep -qw "$port" \
   || sbx_ port publish "$name" "$port:$port" </dev/null
+
+# Last, because the downloads are large (Codex is about 470 MB) and code-server
+# is usable meanwhile. A failure here does not fail the workspace.
+extension() {
+  sbx_ exec "$name" sh -c '
+    cs=/tmp/code-server/bin/code-server
+    "$cs" --list-extensions | grep -qix "$1" || "$cs" --install-extension "$1"
+  ' sh "$1" </dev/null || echo "could not install $1; install it from the Extensions view" >&2
+}
+[ -z "${OPENAI_API_KEY:-}" ] || extension openai.chatgpt
+[ -z "${ANTHROPIC_API_KEY:-}" ] || extension anthropic.claude-code
