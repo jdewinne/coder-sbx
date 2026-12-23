@@ -62,10 +62,10 @@ fi
 [ "$claude" = true ] || sbx_ secret rm anthropic --force </dev/null >/dev/null 2>&1 || true
 
 # sbx asks before a kit may use a login. Nobody is there to answer, so approve
-# our kit here. This file holds hosts, not secrets. sbx reads it from ~/.config,
-# not from XDG_CONFIG_HOME.
-mkdir -p "$HOME/.config/sbx"
-cat >"$HOME/.config/sbx/credentials.yaml" <<'YAML'
+# our kit here. This file holds hosts, not secrets. (As root, sbx ignores
+# XDG_CONFIG_HOME and reads it from ~/.config.)
+mkdir -p "$XDG_CONFIG_HOME/sbx"
+cat >"$XDG_CONFIG_HOME/sbx/credentials.yaml" <<'YAML'
 bindings:
   openai:
     oauth:

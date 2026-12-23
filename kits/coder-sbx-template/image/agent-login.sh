@@ -3,12 +3,24 @@
 # pod, where sbx keeps the tokens. Usage: agent-login codex|claude
 set -eu
 
-# The terminal closes when this script ends.
-trap 'printf "\nPress Enter to close. "; read -r _ || true' EXIT
+# Coder shows a disconnected terminal when this script ends, so keep the result
+# on screen until the window is closed.
+trap 'printf "\nYou can close this window.\n"; cat >/dev/null' EXIT
 
 sbx_() {
   env -i HOME="$HOME" PATH="$PATH" TERM="${TERM:-xterm}" XDG_STATE_HOME="$XDG_STATE_HOME" \
     XDG_CACHE_HOME="$XDG_CACHE_HOME" XDG_CONFIG_HOME="$XDG_CONFIG_HOME" sbx "$@"
+}
+
+# The apps are available before sbx-up has created the microVM.
+wait_for_workspace() {
+  for try in $(seq 1 120); do
+    ! sbx_ exec workspace true </dev/null >/dev/null 2>&1 || return 0
+    [ "$try" != 1 ] || echo "Waiting for the workspace to start..."
+    sleep 5
+  done
+  echo "The workspace did not start. See the startup log on the workspace page."
+  return 1
 }
 
 codex() {
@@ -63,6 +75,7 @@ claude() {
     proxy:*"unrecognized grant"*) ;;
     *)
       echo "Not signing in: sbx does not protect the Claude login in this workspace."
+      echo "The answer to the check was: ${reply:-(none)}"
       return 1
       ;;
   esac
@@ -71,6 +84,9 @@ claude() {
 }
 
 case "${1:-}" in
-  codex | claude) "$1" ;;
+  codex | claude)
+    wait_for_workspace
+    "$1"
+    ;;
   *) echo "usage: agent-login codex|claude" >&2; exit 2 ;;
 esac
