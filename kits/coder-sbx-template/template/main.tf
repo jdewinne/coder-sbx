@@ -47,6 +47,26 @@ data "coder_parameter" "memory" {
   }
 }
 
+data "coder_parameter" "codex" {
+  name         = "codex"
+  display_name = "Codex"
+  description  = "Codex in code-server. Sign in with the \"Sign in to Codex\" app, or set the user secret OPENAI_API_KEY."
+  type         = "bool"
+  form_type    = "checkbox"
+  default      = "false"
+  mutable      = true
+}
+
+data "coder_parameter" "claude_code" {
+  name         = "claude_code"
+  display_name = "Claude Code"
+  description  = "Claude Code in code-server. Sign in with the \"Sign in to Claude\" app, or set the user secret ANTHROPIC_API_KEY."
+  type         = "bool"
+  form_type    = "checkbox"
+  default      = "false"
+  mutable      = true
+}
+
 data "coder_provisioner" "me" {}
 data "coder_workspace" "me" {}
 data "coder_workspace_owner" "me" {}
@@ -87,6 +107,23 @@ resource "coder_app" "terminal" {
   display_name = "Sandbox terminal"
   icon         = "/icon/terminal.svg"
   command      = "sbx exec -it -w /workspace workspace bash"
+  share        = "owner"
+}
+
+# These run in the pod, where sbx keeps the tokens.
+resource "coder_app" "agent_login" {
+  for_each = {
+    for agent, app in {
+      codex  = { name = "Codex", icon = "/icon/openai.svg", selected = data.coder_parameter.codex.value }
+      claude = { name = "Claude", icon = "/icon/claude.svg", selected = data.coder_parameter.claude_code.value }
+    } : agent => app if app.selected == "true"
+  }
+
+  agent_id     = coder_agent.main.id
+  slug         = "login-${each.key}"
+  display_name = "Sign in to ${each.value.name}"
+  icon         = each.value.icon
+  command      = "agent-login ${each.key}"
   share        = "owner"
 }
 
@@ -180,6 +217,14 @@ resource "kubernetes_deployment_v1" "main" {
           env {
             name  = "SBX_MEMORY_GB"
             value = data.coder_parameter.memory.value
+          }
+          env {
+            name  = "INSTALL_CODEX"
+            value = data.coder_parameter.codex.value
+          }
+          env {
+            name  = "INSTALL_CLAUDE_CODE"
+            value = data.coder_parameter.claude_code.value
           }
           env {
             name  = "XDG_STATE_HOME"

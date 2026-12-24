@@ -24,7 +24,7 @@ flowchart LR
         db[("PostgreSQL")]
         subgraph pod["Workspace pod (privileged), one per workspace"]
           agent["Coder agent<br/>agent token, user secrets"]
-          sbx["sbx daemon<br/>Docker login, GitHub token"]
+          sbx["sbx daemon<br/>Docker login, GitHub token, AI logins and keys"]
           subgraph vm["Nested Docker Sandbox (microVM), no credentials"]
             ide["code-server"]
             term["Terminal, Git, coding agents"]
@@ -33,12 +33,12 @@ flowchart LR
       end
     end
   end
-  github["GitHub"]
+  github["GitHub, OpenAI, Anthropic"]
 
   browser -->|"localhost:3000"| coder
   coder --> db
   coder <-->|"apps, user secrets"| agent
-  agent -->|"GitHub token"| sbx
+  agent -->|"GitHub token, AI keys"| sbx
   agent -->|"port 13337"| ide
   agent -->|"sbx exec"| term
   term -->|"HTTPS, placeholder token"| sbx
@@ -105,7 +105,7 @@ The microVM gets neither the Coder agent token nor your Coder user secrets, so
 what runs there cannot use them to fetch your SSH key or other credentials from
 Coder. code-server's port is published from the microVM to the pod, and
 `/workspace` is shared between the two. The microVM has its own network policy
-(`balanced` plus `code-server.dev`, set in
+(`balanced` plus the hosts code-server installs from, set in
 `kits/coder-sbx-template/image/sbx-up.sh`). It is a test template.
 
 This separates you from what runs in the microVM, not from the pod. Use the
@@ -133,10 +133,13 @@ give access to people you trust with it. Do not run Git or anything else in
    | `DOCKER_USERNAME` | your Docker username |
    | `DOCKER_PAT` | a Docker access token |
    | `GITHUB_TOKEN` | optional: a fine-grained GitHub token |
+   | `OPENAI_API_KEY` | optional: an OpenAI API key for Codex |
+   | `ANTHROPIC_API_KEY` | optional: an Anthropic API key for Claude Code |
 
-   The GitHub token stays in the pod; `sbx` adds it to the microVM's HTTPS
-   requests to GitHub. The microVM can use it, so limit what it permits. Coder
-   stores secrets in plain text in its database unless
+   The last three stay in the pod; `sbx` adds them to the microVM's HTTPS
+   requests to that service. The microVM can use them, so limit what the token
+   permits and set a spending limit on the keys. Coder stores secrets in plain
+   text in its database unless
    [database encryption](https://coder.com/docs/admin/security/database-encryption)
    is configured.
 
@@ -144,6 +147,43 @@ give access to people you trust with it. Do not run Git or anything else in
 
 The pod image is built on `dhi.io/debian-base`, so the host needs
 `docker login dhi.io`, as for the helm kit.
+
+### Codex and Claude Code
+
+Tick **Codex** or **Claude Code** when you create the workspace, or later in its
+settings. They are tabs in code-server's right-hand side bar, next to **Chat**;
+if they are not shown, open the **…** menu there. That is separate from the
+Copilot chat, which needs its own GitHub sign-in.
+
+Sign in with your account (OAuth), using the apps on the workspace page:
+
+- **Sign in to Codex** shows a link. After you sign in, your browser ends on an
+  address that starts with `http://localhost:1455`. Paste that address in the
+  app, within five minutes.
+- **Sign in to Claude** shows a link, and asks for the code you get there.
+
+Or set the user secrets `OPENAI_API_KEY` and `ANTHROPIC_API_KEY`. A key is used
+instead of the login.
+
+`sbx` keeps logins and keys in the pod. The microVM only has placeholders, which
+`sbx` replaces on requests to that service. What runs in the microVM can still
+use the login while the workspace runs. Clearing the checkbox signs out at the
+next start.
+
+- **Both agents run commands and change files without asking.** They can change
+  anything in `/workspace` and use your GitHub token. To be asked, change
+  `claudeCode.initialPermissionMode` in the settings of code-server, or set
+  `approval_policy` and `sandbox_mode` in `~/.codex/config.toml`.
+- Trust the folder when code-server asks. The agents are hidden in Restricted
+  Mode.
+- Use the apps to sign in, not the panels. The **Sign in to Claude** app first
+  checks that `sbx` protects the login.
+
+The extensions are part of the workspace image (about 1.6 GB) and mounted
+read-only into the microVM, so they do not update themselves. Their versions are
+in `kits/coder-sbx-template/image/Dockerfile`. "Not compatible with the current
+version of code-server" when installing another extension usually means that the
+microVM cannot reach the extension store.
 
 ### On another cluster
 

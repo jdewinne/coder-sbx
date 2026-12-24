@@ -43,6 +43,22 @@ capabilities:
           - marlin-2.docker.com
           # code-server, installed inside the microVM
           - code-server.dev
+          # code-server's extension store; downloads redirect to the second host
+          - open-vsx.org
+          - openvsx.eclipsecontent.org
+          # Codex and Claude Code, inside the microVM
+          - api.openai.com
+          - chatgpt.com
+          - ab.chatgpt.com
+          - api.anthropic.com
+          - mcp-proxy.anthropic.com
+          # Codex downloads its plugin catalog at start
+          - files.openai.com
+          - api.github.com
+          - codeload.github.com
+          # Their OAuth logins, handled by sbx in the workspace pod
+          - auth.openai.com
+          - platform.claude.com
 
   - type: com.docker.sandbox/lifecycle@1
     config:
@@ -111,5 +127,8 @@ capabilities:
 
         Workspaces need /dev/kvm in this sandbox (nested virtualization) and the
         Coder user secrets DOCKER_USERNAME and DOCKER_PAT (optionally
-        GITHUB_TOKEN), which the user creates. The admin login the kit
-        creates is in secret `coder-admin` in namespace `coder`.
+        GITHUB_TOKEN, OPENAI_API_KEY for Codex and ANTHROPIC_API_KEY for Claude
+        Code), which the user creates. Instead of a key, the user can sign in
+        with the "Sign in to Codex" and "Sign in to Claude" apps of the
+        workspace. The admin login the kit creates is in secret `coder-admin`
+        in namespace `coder`.
